@@ -273,7 +273,7 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
         window?.invalidateShadow()
     }
 
-    func update(at now: Date) {
+    func update(at now: Date, focusTimeOnCompletion: Bool = true) {
         guard let note = app.note(id) else { return }
         let title = note.label.isEmpty ? "タイマー" : note.label
         if let window, window.title != title {
@@ -336,7 +336,7 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
         if editingLabel { hint.stringValue = [hint.stringValue, "Tabで時間入力"].filter { !$0.isEmpty }.joined(separator: "\n") }
         hint.textColor = error == nil ? .secondaryLabelColor : .systemRed
         layoutContents()
-        if justFinished, NSApp.isActive, window?.isKeyWindow == true,
+        if focusTimeOnCompletion, justFinished, NSApp.isActive, window?.isKeyWindow == true,
            !(window?.firstResponder is NSTextView) { focusInput() }
     }
 
@@ -481,7 +481,7 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
         beginLabelEditing()
         if app.note(id)?.isCompact == true { toggleControls() }
         window?.makeFirstResponder(labelField)
-        labelField.selectText(nil)
+        labelField.currentEditor()?.selectAll(nil)
     }
 
     @objc func toggleControls() {
@@ -561,7 +561,13 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
     }
 
     func controlTextDidEndEditing(_ notification: Notification) {
-        if notification.object as? NSTextField === inputField { suggestions.hide() }
+        guard let field = notification.object as? NSTextField else { return }
+        if field === inputField { suggestions.hide() }
+        if field === labelField, editingLabel {
+            editingLabel = false
+            // AppKit is already moving focus to the next responder.
+            update(at: Date(), focusTimeOnCompletion: false)
+        }
     }
 
     func controlTextDidChange(_ notification: Notification) {
