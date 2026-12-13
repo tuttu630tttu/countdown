@@ -40,10 +40,10 @@ import Foundation
     @Test func repeatsEveryHourWithOneEventPerBoundary() {
         var note = TimerNote()
         note.startHourly(now: now, order: 1, calendar: calendar)
-        #expect(!note.completeIfNeeded(at: date("2026-11-10T10:59:59+09:00"), allowEffects: true, calendar: calendar))
-        #expect(note.completeIfNeeded(at: date("2026-11-10T11:00:00+09:00"), allowEffects: true, calendar: calendar))
+        expectFired(!note.completeIfNeeded(at: date("2026-11-10T10:59:59+09:00"), allowEffects: true, calendar: calendar))
+        expectFired(note.completeIfNeeded(at: date("2026-11-10T11:00:00+09:00"), allowEffects: true, calendar: calendar))
         #expect(note.deadline == date("2026-11-10T12:00:00+09:00"))
-        #expect(!note.completeIfNeeded(at: date("2026-11-10T11:00:01+09:00"), allowEffects: true, calendar: calendar))
+        expectFired(!note.completeIfNeeded(at: date("2026-11-10T11:00:01+09:00"), allowEffects: true, calendar: calendar))
         #expect(!note.isFinished(at: date("2026-11-10T11:00:01+09:00")))
     }
 
@@ -52,7 +52,7 @@ import Foundation
         note.startHourly(now: now, order: 1, calendar: calendar)
         note = try JSONDecoder().decode(TimerNote.self, from: JSONEncoder().encode(note))
         #expect(note.hourlyAligned == true)
-        #expect(!note.completeIfNeeded(at: date("2026-11-10T14:20:00+09:00"), allowEffects: false, calendar: calendar))
+        expectFired(!note.completeIfNeeded(at: date("2026-11-10T14:20:00+09:00"), allowEffects: false, calendar: calendar))
         #expect(note.deadline == date("2026-11-10T15:00:00+09:00"))
     }
 
@@ -64,7 +64,7 @@ import Foundation
         #expect(note.isStopped)
         #expect(!note.isRepeating)
         #expect(note.isFinished(at: stopAt))
-        #expect(!note.completeIfNeeded(at: date("2026-11-10T12:00:00+09:00"), allowEffects: true, calendar: calendar))
+        expectFired(!note.completeIfNeeded(at: date("2026-11-10T12:00:00+09:00"), allowEffects: true, calendar: calendar))
         #expect(note.deadline == stopAt)
     }
 
@@ -123,3 +123,6 @@ import Foundation
         #expect(!note.isStopped)
     }
 }
+
+// #expect cannot call mutating methods on a captured value, so evaluate first.
+private func expectFired(_ value: Bool) { #expect(value) }
