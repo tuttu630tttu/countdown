@@ -79,6 +79,30 @@ import Foundation
         }
     }
 
+    @Test func acceptsCommonSpellingsOfTheKeyword() throws {
+        for text in ["hourly", "Hourly", "HOURLY", "ｈｏｕｒｌｙ", " hourly ", "every hour", "Every-Hour", "毎時", "まいじ", "マイジ",
+                     "毎正時", "1時間ごと", "１時間ごと", "一時間ごと", "maiji"] {
+            #expect(HourlyKeyword.matches(text), "Not accepted: \(text)")
+            guard case .hourly = try TimerRequest.resolve(text, previous: nil, library: AutomationLibrary()) else {
+                Issue.record("Not resolved as hourly: \(text)"); continue
+            }
+        }
+        for text in ["", "hour", "毎", "毎日", "hourlyy", "1h"] { #expect(!HourlyKeyword.matches(text), "Unexpected: \(text)") }
+    }
+
+    @Test func completionPrefixesSkipTimesAndDigits() {
+        for text in ["h", "Ho", "hour", "毎", "まい", "ma", "every"] { #expect(HourlyKeyword.isCompletionPrefix(text), "No completion: \(text)") }
+        for text in ["", " ", "1", "12", "1h", "3m", "x", "毎日"] { #expect(!HourlyKeyword.isCompletionPrefix(text), "Unexpected completion: \(text)") }
+    }
+
+    @Test func anAutomationWithTheSameNameWins() throws {
+        let library = AutomationLibrary(automations: [AutomationDefinition(name: "毎時", steps: [AutomationStep(label: "作業", duration: "25m")])])
+        guard case .automation(let definition) = try TimerRequest.resolve("毎時", previous: nil, library: library) else {
+            Issue.record("automation was not preferred"); return
+        }
+        #expect(definition.name == "毎時")
+    }
+
     @Test func oldStateWithoutHourlyFieldStillLoads() throws {
         var object = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(TimerNote())) as? [String: Any])
         object.removeValue(forKey: "hourlyAligned")

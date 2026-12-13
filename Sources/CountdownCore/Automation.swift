@@ -243,7 +243,6 @@ public enum TimerRequest {
 
     public static func resolve(_ raw: String, previous: TimerNote?, library: AutomationLibrary) throws -> Self {
         let input = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        if input == "hourly" { return .hourly }
         if input.isEmpty {
             guard let previous else { throw TimeInputError.invalid }
             if previous.input == "hourly" { return .hourly }
@@ -257,6 +256,7 @@ public enum TimerRequest {
             return .timer(input: input, specification: spec)
         }
         if let definition = library.named(input) { return .automation(definition) }
+        if HourlyKeyword.matches(input) { return .hourly }
         return .timer(input: input, specification: try TimeSpecification.parse(input))
     }
 }
