@@ -1,6 +1,6 @@
 import Foundation
 
-/// A built-in command typed as the first word of the input, such as `hourly`.
+/// A built-in command typed as the first word of the input, such as `every`.
 /// Commands are exact, case-sensitive single words; the rest of the line holds its options and object.
 public struct InputCommand: Equatable, Sendable {
     /// The single word that starts the command.
@@ -14,10 +14,13 @@ public struct InputCommand: Equatable, Sendable {
         self.keyword = keyword; self.title = title; self.options = options
     }
 
-    public static let hourly = InputCommand(keyword: HourlyKeyword.keyword, title: "毎時タイマー")
+    /// `every 30m [-c 3]`: starts the object again each time it ends.
+    public static let every = InputCommand(keyword: "every", title: "繰り返しタイマー", options: ["c"])
+    /// `hourly [-c 3]`: a built-in alias of `every :00`.
+    public static let hourly = InputCommand(keyword: "hourly", title: "毎時タイマー", options: ["c"])
 
     /// Every built-in command. Add new commands here so that parsing, completion and name checks see them.
-    public static let all: [InputCommand] = [.hourly]
+    public static let all: [InputCommand] = [.every, .hourly]
 
     public static func named(_ word: some StringProtocol) -> InputCommand? {
         all.first { $0.keyword == word }
@@ -27,7 +30,7 @@ public struct InputCommand: Equatable, Sendable {
 /// One line of input split into a command, its options and its object.
 ///
 /// - `17:45`, `3m`, `作業と休憩` have no command: the whole line is the object.
-/// - `hourly 3` is the command `hourly` with the object `3`.
+/// - `every 30m -c 3` is the command `every` with the option `c` = `3` and the object `30m`.
 /// - A word that starts with `-` and a letter, such as `-c`, is an option of the command and takes the next word as its value.
 ///   Options may come before or after the object. Without a command nothing is read as an option,
 ///   so an automation name may still start with `-`.

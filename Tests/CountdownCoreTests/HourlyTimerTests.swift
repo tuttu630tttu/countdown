@@ -20,7 +20,8 @@ import Foundation
     @Test func startsAlignedToTheNextHour() {
         var note = TimerNote()
         note.startHourly(now: now, order: 3, calendar: calendar)
-        #expect(note.hourlyAligned == true)
+        #expect(note.repeating == RepeatRun(object: ":00", specification: .minuteOfHour(minute: 0)))
+        #expect(note.input == "hourly")
         #expect(note.isRepeating)
         #expect(!note.canPause)
         #expect(note.deadline == date("2026-11-10T11:00:00+09:00"))
@@ -51,7 +52,7 @@ import Foundation
         var note = TimerNote()
         note.startHourly(now: now, order: 1, calendar: calendar)
         note = try JSONDecoder().decode(TimerNote.self, from: JSONEncoder().encode(note))
-        #expect(note.hourlyAligned == true)
+        #expect(note.repeating != nil)
         expectFired(!note.completeIfNeeded(at: date("2026-11-10T14:20:00+09:00"), allowEffects: false, calendar: calendar))
         #expect(note.deadline == date("2026-11-10T15:00:00+09:00"))
     }
@@ -59,57 +60,71 @@ import Foundation
     @Test func countsEveryTopOfTheHourIncludingDuringSleep() throws {
         var note = TimerNote()
         note.startHourly(now: now, order: 1, calendar: calendar)
-        #expect(note.hourlyCount == 0)
+        #expect(note.repeating?.count == 0)
         expectFired(note.completeIfNeeded(at: date("2026-11-10T11:00:00+09:00"), allowEffects: true, calendar: calendar))
-        #expect(note.hourlyCount == 1)
+        #expect(note.repeating?.count == 1)
         expectFired(!note.completeIfNeeded(at: date("2026-11-10T11:30:00+09:00"), allowEffects: true, calendar: calendar))
-        #expect(note.hourlyCount == 1)
+        #expect(note.repeating?.count == 1)
         note = try JSONDecoder().decode(TimerNote.self, from: JSONEncoder().encode(note))
         expectFired(!note.completeIfNeeded(at: date("2026-11-10T14:20:00+09:00"), allowEffects: false, calendar: calendar))
-        #expect(note.hourlyCount == 4)
+        #expect(note.repeating?.count == 4)
         note.startHourly(now: date("2026-11-10T14:30:00+09:00"), order: 2, calendar: calendar)
-        #expect(note.hourlyCount == 0)
+        #expect(note.repeating?.count == 0)
     }
 
-    @Test func parsesAnOptionalCount() throws {
-        #expect(try HourlyKeyword.parse("hourly") == .some(nil))
-        #expect(try HourlyKeyword.parse(" hourly  3 ") == .some(3))
-        #expect(try HourlyKeyword.parse("3m") == nil)
-        #expect(try HourlyKeyword.parse("Hourly 3") == nil)
-        for text in ["hourly 0", "hourly -1", "hourly abc", "hourly 3 4", "hourly ３", "hourly 8761", "hourly 1.5", "hourly +3"] {
-            #expect(throws: HourlyInputError.self) { try HourlyKeyword.parse(text) }
+    @Test func parsesTheCountOption() throws {
+        func request(_ text: String) throws -> RepeatRequest? {
+            guard case .repeating(let request) = try TimerRequest.resolve(text, previous: nil, library: AutomationLibrary()) else { return nil }
+            return request
         }
-        guard case .hourly(let limit) = try TimerRequest.resolve("hourly 3", previous: nil, library: AutomationLibrary()) else {
-            Issue.record("hourly 3 was not resolved"); return
+        #expect(try request("hourly") == RepeatRequest.hourly())
+        #expect(try request(" hourly  -c 3 ") == RepeatRequest.hourly(limit: 3))
+        #expect(try request("hourly -c 3")?.input == "hourly -c 3")
+        #expect(try request("hourly") == RepeatRequest(input: "hourly", object: ":00", specification: .minuteOfHour(minute: 0), limit: nil))
+        for text in ["hourly -c 0", "hourly -c -1", "hourly -c abc", "hourly -c ３", "hourly -c 8761", "hourly -c 1.5", "hourly -c +3"] {
+            #expect(throws: RepeatInputError.invalidCount, "Unexpected acceptance: \(text)") { try request(text) }
         }
-        #expect(limit == 3)
+    }
+
+    @Test func theOldCountWithoutOptionIsExplained() {
+        #expect(throws: RepeatInputError.countNeedsOption("3")) {
+            try TimerRequest.resolve("hourly 3", previous: nil, library: AutomationLibrary())
+        }
+        #expect(RepeatInputError.countNeedsOption("3").errorDescription == "回数は -c 3 で指定してください（例: hourly -c 3）。")
+        #expect(throws: RepeatInputError.hourlyTakesNoObject) { try TimerRequest.resolve("hourly 30m", previous: nil, library: AutomationLibrary()) }
+        #expect(throws: CommandInputError.duplicateOption(option: "-c")) {
+            try TimerRequest.resolve("hourly -c 3 -c 4", previous: nil, library: AutomationLibrary())
+        }
+        #expect(throws: CommandInputError.unknownOption(command: "hourly", option: "-n")) {
+            try TimerRequest.resolve("hourly -n 3", previous: nil, library: AutomationLibrary())
+        }
     }
 
     @Test func stopsAfterTheGivenCountAndRepeatsIt() throws {
         var note = TimerNote()
         note.startHourly(now: now, order: 1, limit: 2, calendar: calendar)
-        #expect(note.input == "hourly 2")
+        #expect(note.input == "hourly -c 2")
         expectFired(note.completeIfNeeded(at: date("2026-11-10T11:00:00+09:00"), allowEffects: true, calendar: calendar))
-        #expect(note.hourlyCount == 1)
+        #expect(note.repeating?.count == 1)
         #expect(!note.isFinished(at: date("2026-11-10T11:00:00+09:00")))
         expectFired(note.completeIfNeeded(at: date("2026-11-10T12:00:00+09:00"), allowEffects: true, calendar: calendar))
-        #expect(note.hourlyCount == 2)
+        #expect(note.repeating?.count == 2)
         #expect(note.isFinished(at: date("2026-11-10T12:00:00+09:00")))
         #expect(note.deadline == date("2026-11-10T12:00:00+09:00"))
         #expect(!note.isStopped)
         expectFired(!note.completeIfNeeded(at: date("2026-11-10T13:00:00+09:00"), allowEffects: true, calendar: calendar))
-        #expect(note.hourlyCount == 2)
-        guard case .hourly(let limit) = try TimerRequest.resolve("", previous: note, library: AutomationLibrary()) else {
-            Issue.record("empty input did not repeat hourly 2"); return
+        #expect(note.repeating?.count == 2)
+        guard case .repeating(let request) = try TimerRequest.resolve("", previous: note, library: AutomationLibrary()) else {
+            Issue.record("empty input did not repeat hourly -c 2"); return
         }
-        #expect(limit == 2)
+        #expect(request == RepeatRequest.hourly(limit: 2))
     }
 
     @Test func aLimitReachedDuringSleepFinishesQuietly() {
         var note = TimerNote()
         note.startHourly(now: now, order: 1, limit: 3, calendar: calendar)
         expectFired(!note.completeIfNeeded(at: date("2026-11-10T16:10:00+09:00"), allowEffects: true, calendar: calendar))
-        #expect(note.hourlyCount == 3)
+        #expect(note.repeating?.count == 3)
         #expect(note.deadline == date("2026-11-10T13:00:00+09:00"))
         #expect(note.isFinished(at: date("2026-11-10T16:10:00+09:00")))
     }
@@ -130,39 +145,39 @@ import Foundation
         var note = TimerNote()
         note.startHourly(now: now, order: 1, calendar: calendar)
         try note.start(input: "3m", specification: .duration(180), now: now, order: 2)
-        #expect(note.hourlyAligned == false)
+        #expect(note.repeating == nil)
         #expect(!note.isRepeating)
         #expect(!note.isStopped)
     }
 
     @Test func resolvesHourlyKeywordAndRepeatsFromPrevious() throws {
         let library = AutomationLibrary()
-        guard case .hourly = try TimerRequest.resolve(" hourly ", previous: nil, library: library) else {
+        guard case .repeating = try TimerRequest.resolve(" hourly ", previous: nil, library: library) else {
             Issue.record("hourly was not resolved"); return
         }
         var previous = TimerNote()
         previous.startHourly(now: now, order: 1, calendar: calendar)
-        guard case .hourly = try TimerRequest.resolve("", previous: previous, library: library) else {
+        guard case .repeating = try TimerRequest.resolve("", previous: previous, library: library) else {
             Issue.record("empty input did not repeat hourly"); return
         }
     }
 
     @Test func onlyTheExactKeywordIsAccepted() throws {
-        #expect(HourlyKeyword.matches("hourly"))
-        #expect(HourlyKeyword.matches(" hourly\n"))
-        for text in ["", "Hourly", "HOURLY", "ｈｏｕｒｌｙ", "hour", "hourlyy", "every hour", "毎時", "1h"] {
-            #expect(!HourlyKeyword.matches(text), "Unexpected: \(text)")
+        #expect(try CommandInput.parse("hourly").command == .hourly)
+        #expect(try CommandInput.parse(" hourly\n").command == .hourly)
+        for text in ["", "Hourly", "HOURLY", "ｈｏｕｒｌｙ", "hour", "hourlyy", "毎時", "1h"] {
+            #expect(try CommandInput.parse(text).command == nil, "Unexpected: \(text)")
         }
         #expect(throws: (any Error).self) { try TimerRequest.resolve("Hourly", previous: nil, library: AutomationLibrary()) }
     }
 
     @Test func tabCompletesOnlyShorterPrefixes() {
-        for text in ["h", "ho", "hour", "hourl", " hou"] { #expect(HourlyKeyword.completion(for: text) == "hourly", "No completion: \(text)") }
-        for text in ["", " ", "hourly", "H", "x", "1h", "hourlyy"] { #expect(HourlyKeyword.completion(for: text) == nil, "Unexpected completion: \(text)") }
+        for text in ["h", "ho", "hour", "hourl", " hou"] { #expect(CommandInput.completion(for: text) == "hourly", "No completion: \(text)") }
+        for text in ["", " ", "hourly", "H", "x", "1h", "hourlyy"] { #expect(CommandInput.completion(for: text) == nil, "Unexpected completion: \(text)") }
     }
 
     @Test func automationsCannotUseTheKeywordAsName() {
-        for name in ["hourly", "Hourly", "ｈｏｕｒｌｙ", "hourly 3", "hourly abc"] {
+        for name in ["hourly", "Hourly", "ｈｏｕｒｌｙ", "hourly 3", "hourly abc", "every", "Every 30m"] {
             #expect(throws: AutomationError.self) {
                 try AutomationDefinition(name: name, steps: [AutomationStep(label: "作業", duration: "25m")]).validate()
             }
@@ -177,6 +192,7 @@ import Foundation
         object.removeValue(forKey: "hourlyAligned")
         let note = try JSONDecoder().decode(TimerNote.self, from: JSONSerialization.data(withJSONObject: object))
         #expect(note.hourlyAligned == nil)
+        #expect(note.repeating == nil)
         #expect(!note.isRepeating)
         #expect(!note.isStopped)
     }

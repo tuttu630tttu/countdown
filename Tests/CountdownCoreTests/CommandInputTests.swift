@@ -12,7 +12,7 @@ import Foundation
     }
 
     @Test func inputWithoutACommandIsAllObject() throws {
-        for text in ["17:45", " 3m ", "作業と休憩", "朝 の 準備", "-c 3", "every 30m"] {
+        for text in ["17:45", " 3m ", "作業と休憩", "朝 の 準備", "-c 3", "Every 30m"] {
             let input = try CommandInput.parse(text)
             #expect(input.command == nil, "Unexpected command: \(text)")
             #expect(input.options.isEmpty)
@@ -25,9 +25,10 @@ import Foundation
         #expect(plain.command == .hourly)
         #expect(plain.object == "")
         #expect(plain.objectWords.isEmpty)
-        let counted = try CommandInput.parse("hourly   3")
-        #expect(counted.command == .hourly)
-        #expect(counted.objectWords == ["3"])
+        let counted = try CommandInput.parse("every   30m -c 3")
+        #expect(counted.command == .every)
+        #expect(counted.objectWords == ["30m"])
+        #expect(counted.options == ["c": "3"])
         for text in ["Hourly", "HOURLY", "hourlyy", "ｈｏｕｒｌｙ"] {
             #expect(try CommandInput.parse(text).command == nil, "Unexpected command: \(text)")
         }
@@ -54,9 +55,8 @@ import Foundation
         #expect(throws: CommandInputError.missingValue(option: "-c")) {
             try parse(["30m", "-c"], command: sample)
         }
-        // hourly takes no options yet.
-        #expect(throws: CommandInputError.unknownOption(command: "hourly", option: "-c")) {
-            try CommandInput.parse("hourly -c 3")
+        #expect(throws: CommandInputError.unknownOption(command: "every", option: "-x")) {
+            try CommandInput.parse("every 30m -x 3")
         }
     }
 
@@ -94,21 +94,23 @@ import Foundation
         guard case .automation = try TimerRequest.resolve("朝 の 準備", previous: nil, library: library) else {
             Issue.record("automation with spaces was not resolved"); return
         }
-        guard case .hourly(let limit) = try TimerRequest.resolve("hourly 5", previous: nil, library: library) else {
+        guard case .repeating(let request) = try TimerRequest.resolve("hourly -c 5", previous: nil, library: library) else {
             Issue.record("hourly was not resolved"); return
         }
-        #expect(limit == 5)
-        #expect(throws: HourlyInputError.self) { try TimerRequest.resolve("hourly -1", previous: nil, library: library) }
+        #expect(request == RepeatRequest.hourly(limit: 5))
+        #expect(throws: RepeatInputError.invalidCount) { try TimerRequest.resolve("hourly -c -1", previous: nil, library: library) }
     }
 
     @Test func completionNamesOnlyBuiltInCommands() {
         #expect(CommandInput.completion(for: "hou") == "hourly")
+        #expect(CommandInput.completion(for: "ev") == "every")
         #expect(CommandInput.completion(for: "hourly") == nil)
         #expect(CommandInput.completion(for: "x") == nil)
     }
 
     @Test func automationNamesCannotStartWithACommand() {
         #expect(CommandInput.conflictingCommand(forName: "Hourly 作業") == .hourly)
+        #expect(CommandInput.conflictingCommand(forName: "every 作業") == .every)
         #expect(CommandInput.conflictingCommand(forName: "hourly作業") == nil)
         #expect(CommandInput.conflictingCommand(forName: "作業 hourly") == nil)
     }

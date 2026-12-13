@@ -74,17 +74,19 @@ public struct TimerNote: Codable, Identifiable {
     public var controlsHidden: Bool?
     public var expandedFrame: WindowFrame?
     public var automation: AutomationRun?
+    /// Set while the note runs `every` (or `hourly`), and kept after it ends or is stopped.
+    public var repeating: RepeatRun?
+    // Hourly timers before `every` saved these three fields. `AppState.migrate()` turns them into `repeating`.
     public var hourlyAligned: Bool?
-    /// Tops of the hour reached since the hourly timer started.
     public var hourlyCount: Int?
-    /// Stops after this many tops of the hour; nil repeats until stopped.
     public var hourlyLimit: Int?
 
     public var isCompact: Bool { controlsHidden == true }
-    public var canPause: Bool { !isRepeating && specification?.canPause == true }
-    public var isRepeating: Bool { automation != nil || hourlyAligned == true }
-    /// True after the user stopped an automation or an hourly timer.
-    public var isStopped: Bool { automation?.stopped == true || (hourlyAligned == false && input.map(HourlyKeyword.matches) == true) }
+    /// Relative times pause, also while repeating (`every 30m`). Clock-aligned repeats such as `hourly` do not.
+    public var canPause: Bool { automation == nil && specification?.canPause == true }
+    public var isRepeating: Bool { automation != nil || repeating?.stopped == false }
+    /// True after the user stopped an automation or a repeating timer.
+    public var isStopped: Bool { automation?.stopped == true || repeating?.stopped == true }
 
     /// The next top of the hour strictly after `date`.
     public static func nextHour(after date: Date, calendar: Calendar = .current) -> Date {
@@ -109,7 +111,7 @@ public struct TimerNote: Codable, Identifiable {
         self.input = input
         self.specification = specification
         automation = nil
-        hourlyAligned = false
+        repeating = nil
         deadline = end
         pausedRemaining = nil
         completionHandled = false
@@ -129,29 +131,44 @@ public struct TimerNote: Codable, Identifiable {
         self.pausedRemaining = nil
     }
 
-    /// Returns true once per eligible completion, including automation boundaries.
+    /// Returns true once per eligible completion, including automation boundaries and repeated rounds.
     public mutating func completeIfNeeded(at now: Date, allowEffects: Bool, calendar: Calendar = .current) -> Bool {
-        if hourlyAligned == true, !completionHandled, isFinished(at: now), let reached = deadline {
-            let next = Self.nextHour(after: now, calendar: calendar)
-            // Counts every boundary between the old and new deadline, including ones passed during sleep.
-            let passed = max(1, calendar.dateComponents([.hour], from: reached, to: next).hour ?? 1)
-            let count = hourlyCount ?? 0
-            if let limit = hourlyLimit, count + passed >= limit {
-                // Finish on the last counted boundary. Like automations, a limit reached during sleep is not replayed.
-                let remaining = limit - count
-                hourlyCount = limit
-                deadline = calendar.date(byAdding: .hour, value: remaining - 1, to: reached) ?? reached
-                completionHandled = true
-                return allowEffects && remaining == passed
-            }
-            hourlyCount = count + passed
-            deadline = next
-            completionHandled = false
-            return allowEffects
-        }
+        if repeating?.stopped == false { return advanceRepeat(at: now, allowEffects: allowEffects, calendar: calendar) }
         if automation != nil { return advanceAutomation(at: now, allowEffects: allowEffects) }
         guard isFinished(at: now), !completionHandled else { return false }
         completionHandled = true
+        return allowEffects
+    }
+
+    /// Starts the next round from the end of the last one, so `every 30m` keeps its rhythm and `every 12:00` moves to the next day.
+    private mutating func advanceRepeat(at now: Date, allowEffects: Bool, calendar: Calendar) -> Bool {
+        guard var run = repeating, !completionHandled, isFinished(at: now), let reached = deadline else { return false }
+        // Counts every round that ended before now, including ones passed during sleep.
+        var passed = 1
+        var last = reached
+        var next = (try? run.nextBoundary(after: reached, calendar: calendar)) ?? reached.addingTimeInterval(3600)
+        let remaining = run.limit.map { $0 - run.count } ?? Int.max
+        if case .duration(let seconds) = run.specification, next <= now {
+            let skipped = min(Int(now.timeIntervalSince(reached) / seconds), remaining - 1)
+            passed += skipped
+            last = reached.addingTimeInterval(seconds * Double(skipped))
+            next = last.addingTimeInterval(seconds)
+        }
+        while next <= now, passed < remaining {
+            passed += 1
+            last = next
+            next = (try? run.nextBoundary(after: next, calendar: calendar)) ?? next.addingTimeInterval(3600)
+        }
+        run.count += passed
+        repeating = run
+        if passed >= remaining {
+            // Finish on the last counted round. Like automations, a limit reached during sleep is not replayed.
+            deadline = last
+            completionHandled = true
+            return allowEffects && next > now
+        }
+        deadline = next
+        completionHandled = false
         return allowEffects
     }
 
@@ -159,7 +176,7 @@ public struct TimerNote: Codable, Identifiable {
                                calendar: Calendar = .current) throws {
         let run = try AutomationRun(definition: definition, now: now, calendar: calendar)
         automation = run
-        hourlyAligned = false
+        repeating = nil
         input = definition.name
         specification = .date(run.deadlines.last!)
         pausedRemaining = nil
@@ -168,26 +185,47 @@ public struct TimerNote: Codable, Identifiable {
         _ = advanceAutomation(at: now, allowEffects: false)
     }
 
-    public mutating func startHourly(now: Date, order: Int, limit: Int? = nil, calendar: Calendar = .current) {
-        hourlyAligned = true
-        hourlyLimit = limit
+    public mutating func start(repeating request: RepeatRequest, now: Date, order: Int, calendar: Calendar = .current) throws {
+        let run = RepeatRun(object: request.object, specification: request.specification, limit: request.limit)
+        let end = try run.nextBoundary(after: now, calendar: calendar)
+        repeating = run
         automation = nil
-        input = HourlyKeyword.input(limit: limit)
-        if label.isEmpty { label = "毎時" }
-        hourlyCount = 0
-        specification = .duration(3600)
-        deadline = Self.nextHour(after: now, calendar: calendar)
+        input = request.input
+        specification = request.specification
+        if label.isEmpty { label = run.title }
+        deadline = end
         pausedRemaining = nil
         completionHandled = false
         inputOrder = order
     }
 
+    /// `hourly` (`every :00`), optionally limited with `-c`.
+    public mutating func startHourly(now: Date, order: Int, limit: Int? = nil, calendar: Calendar = .current) {
+        try! start(repeating: .hourly(limit: limit), now: now, order: order, calendar: calendar)
+    }
+
     public mutating func stopAutomation(at now: Date) {
         guard isRepeating else { return }
         automation?.stopped = true
-        hourlyAligned = false
+        repeating?.stopped = true
         deadline = now
+        pausedRemaining = nil
         completionHandled = true
+    }
+
+    /// Converts an hourly timer saved before `every` existed. Old `hourly 3` input becomes `hourly -c 3`.
+    mutating func migrateLegacyHourly() {
+        defer { hourlyAligned = nil; hourlyCount = nil; hourlyLimit = nil }
+        guard repeating == nil, let aligned = hourlyAligned else { return }
+        let words = (input ?? "").split(whereSeparator: { $0.isWhitespace })
+        let wasHourly = words.first == "hourly" && words.count <= 2
+        guard aligned || wasHourly else { return }
+        let limit = hourlyLimit ?? (words.count == 2 ? Int(words[1]) : nil)
+        let request = RepeatRequest.hourly(limit: limit)
+        repeating = RepeatRun(object: request.object, specification: request.specification,
+                              count: hourlyCount ?? 0, limit: limit, stopped: !aligned)
+        input = request.input
+        specification = request.specification
     }
 
     private mutating func advanceAutomation(at now: Date, allowEffects: Bool) -> Bool {
@@ -218,6 +256,12 @@ public struct AppState: Codable {
             ?? closed.last { $0.specification != nil }
     }
 
+    /// Brings notes saved by older versions to the current fields.
+    public mutating func migrate() {
+        for index in open.indices { open[index].migrateLegacyHourly() }
+        for index in closed.indices { closed[index].migrateLegacyHourly() }
+    }
+
     public mutating func archive(_ id: UUID) {
         guard let index = open.firstIndex(where: { $0.id == id }) else { return }
         closed.append(open.remove(at: index))
@@ -237,8 +281,9 @@ public struct StateStore {
 
     public func load() throws -> AppState {
         guard FileManager.default.fileExists(atPath: url.path) else { return AppState() }
-        let state = try JSONDecoder().decode(AppState.self, from: Data(contentsOf: url))
+        var state = try JSONDecoder().decode(AppState.self, from: Data(contentsOf: url))
         guard state.version == 1 else { throw CocoaError(.coderReadCorrupt) }
+        state.migrate()
         for note in state.open + state.closed { try note.automation?.validate() }
         return state
     }
