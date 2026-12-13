@@ -71,6 +71,49 @@ import Foundation
         #expect(note.hourlyCount == 0)
     }
 
+    @Test func parsesAnOptionalCount() throws {
+        #expect(try HourlyKeyword.parse("hourly") == .some(nil))
+        #expect(try HourlyKeyword.parse(" hourly  3 ") == .some(3))
+        #expect(try HourlyKeyword.parse("3m") == nil)
+        #expect(try HourlyKeyword.parse("Hourly 3") == nil)
+        for text in ["hourly 0", "hourly -1", "hourly abc", "hourly 3 4", "hourly ３", "hourly 8761", "hourly 1.5"] {
+            #expect(throws: HourlyInputError.self) { try HourlyKeyword.parse(text) }
+        }
+        guard case .hourly(let limit) = try TimerRequest.resolve("hourly 3", previous: nil, library: AutomationLibrary()) else {
+            Issue.record("hourly 3 was not resolved"); return
+        }
+        #expect(limit == 3)
+    }
+
+    @Test func stopsAfterTheGivenCountAndRepeatsIt() throws {
+        var note = TimerNote()
+        note.startHourly(now: now, order: 1, limit: 2, calendar: calendar)
+        #expect(note.input == "hourly 2")
+        expectFired(note.completeIfNeeded(at: date("2026-11-10T11:00:00+09:00"), allowEffects: true, calendar: calendar))
+        #expect(note.hourlyCount == 1)
+        #expect(!note.isFinished(at: date("2026-11-10T11:00:00+09:00")))
+        expectFired(note.completeIfNeeded(at: date("2026-11-10T12:00:00+09:00"), allowEffects: true, calendar: calendar))
+        #expect(note.hourlyCount == 2)
+        #expect(note.isFinished(at: date("2026-11-10T12:00:00+09:00")))
+        #expect(note.deadline == date("2026-11-10T12:00:00+09:00"))
+        #expect(!note.isStopped)
+        expectFired(!note.completeIfNeeded(at: date("2026-11-10T13:00:00+09:00"), allowEffects: true, calendar: calendar))
+        #expect(note.hourlyCount == 2)
+        guard case .hourly(let limit) = try TimerRequest.resolve("", previous: note, library: AutomationLibrary()) else {
+            Issue.record("empty input did not repeat hourly 2"); return
+        }
+        #expect(limit == 2)
+    }
+
+    @Test func aLimitReachedDuringSleepFinishesQuietly() {
+        var note = TimerNote()
+        note.startHourly(now: now, order: 1, limit: 3, calendar: calendar)
+        expectFired(!note.completeIfNeeded(at: date("2026-11-10T16:10:00+09:00"), allowEffects: true, calendar: calendar))
+        #expect(note.hourlyCount == 3)
+        #expect(note.deadline == date("2026-11-10T13:00:00+09:00"))
+        #expect(note.isFinished(at: date("2026-11-10T16:10:00+09:00")))
+    }
+
     @Test func stoppingEndsTheRepetition() {
         var note = TimerNote()
         note.startHourly(now: now, order: 1, calendar: calendar)
@@ -119,7 +162,7 @@ import Foundation
     }
 
     @Test func automationsCannotUseTheKeywordAsName() {
-        for name in ["hourly", "Hourly", "ｈｏｕｒｌｙ"] {
+        for name in ["hourly", "Hourly", "ｈｏｕｒｌｙ", "hourly 3", "hourly abc"] {
             #expect(throws: AutomationError.self) {
                 try AutomationDefinition(name: name, steps: [AutomationStep(label: "作業", duration: "25m")]).validate()
             }

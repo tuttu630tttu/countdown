@@ -331,7 +331,8 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
             hint.stringValue = editingLabel ? "一時停止中" : "一時停止中 · 再開するまで時間は進みません"
         }
         else if let deadline = note.deadline {
-            let progress = note.hourlyAligned == true ? "毎時 · \(note.hourlyCount ?? 0)回経過\n" : (note.automation.map { "\($0.definition.name) · \($0.currentIndex + 1)/\($0.deadlines.count)\n" } ?? "")
+            let progress = note.hourlyAligned == true
+                ? "毎時 · " + (note.hourlyLimit.map { "\(note.hourlyCount ?? 0)/\($0)" } ?? "\(note.hourlyCount ?? 0)回経過") + "\n" : (note.automation.map { "\($0.definition.name) · \($0.currentIndex + 1)/\($0.deadlines.count)\n" } ?? "")
             hint.stringValue = progress + app.deadlineDescription(deadline) + " に終了"
         } else { hint.stringValue = "" }
         if editingLabel { hint.stringValue = [hint.stringValue, "Tabで時間入力"].filter { !$0.isEmpty }.joined(separator: "\n") }
@@ -364,9 +365,11 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
                     hint.stringValue = prefix + "\(definition.name) · \(run.currentIndex + 1)/\(run.deadlines.count) \(label)\n"
                         + app.deadlineDescription(run.deadlines[run.currentIndex]) + " に終了 · Enterで開始"
                 }
-            case .hourly:
-                let deadline = TimerNote.nextHour(after: now)
-                hint.stringValue = prefix + "毎時 · " + app.deadlineDescription(deadline) + " に終了 · Enterで開始"
+            case .hourly(let limit):
+                let first = TimerNote.nextHour(after: now)
+                let end = limit.flatMap { Calendar.current.date(byAdding: .hour, value: $0 - 1, to: first) } ?? first
+                hint.stringValue = prefix + "毎時" + (limit.map { " · \($0)回" } ?? "") + " · "
+                    + app.deadlineDescription(end) + " に終了 · Enterで開始"
             }
         } catch {
             if !app.automations.matching(raw).isEmpty {

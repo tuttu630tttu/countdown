@@ -77,12 +77,14 @@ public struct TimerNote: Codable, Identifiable {
     public var hourlyAligned: Bool?
     /// Tops of the hour reached since the hourly timer started.
     public var hourlyCount: Int?
+    /// Stops after this many tops of the hour; nil repeats until stopped.
+    public var hourlyLimit: Int?
 
     public var isCompact: Bool { controlsHidden == true }
     public var canPause: Bool { !isRepeating && specification?.canPause == true }
     public var isRepeating: Bool { automation != nil || hourlyAligned == true }
     /// True after the user stopped an automation or an hourly timer.
-    public var isStopped: Bool { automation?.stopped == true || (hourlyAligned == false && input == HourlyKeyword.keyword) }
+    public var isStopped: Bool { automation?.stopped == true || (hourlyAligned == false && input.map(HourlyKeyword.matches) == true) }
 
     /// The next top of the hour strictly after `date`.
     public static func nextHour(after date: Date, calendar: Calendar = .current) -> Date {
@@ -129,11 +131,20 @@ public struct TimerNote: Codable, Identifiable {
 
     /// Returns true once per eligible completion, including automation boundaries.
     public mutating func completeIfNeeded(at now: Date, allowEffects: Bool, calendar: Calendar = .current) -> Bool {
-        if hourlyAligned == true, isFinished(at: now), let reached = deadline {
+        if hourlyAligned == true, !completionHandled, isFinished(at: now), let reached = deadline {
             let next = Self.nextHour(after: now, calendar: calendar)
             // Counts every boundary between the old and new deadline, including ones passed during sleep.
             let passed = max(1, calendar.dateComponents([.hour], from: reached, to: next).hour ?? 1)
-            hourlyCount = (hourlyCount ?? 0) + passed
+            let count = hourlyCount ?? 0
+            if let limit = hourlyLimit, count + passed >= limit {
+                // Finish on the last counted boundary. Like automations, a limit reached during sleep is not replayed.
+                let remaining = limit - count
+                hourlyCount = limit
+                deadline = calendar.date(byAdding: .hour, value: remaining - 1, to: reached) ?? reached
+                completionHandled = true
+                return allowEffects && remaining == passed
+            }
+            hourlyCount = count + passed
             deadline = next
             completionHandled = false
             return allowEffects
@@ -157,10 +168,11 @@ public struct TimerNote: Codable, Identifiable {
         _ = advanceAutomation(at: now, allowEffects: false)
     }
 
-    public mutating func startHourly(now: Date, order: Int, calendar: Calendar = .current) {
+    public mutating func startHourly(now: Date, order: Int, limit: Int? = nil, calendar: Calendar = .current) {
         hourlyAligned = true
+        hourlyLimit = limit
         automation = nil
-        input = HourlyKeyword.keyword
+        input = HourlyKeyword.input(limit: limit)
         if label.isEmpty { label = "毎時" }
         hourlyCount = 0
         specification = .duration(3600)

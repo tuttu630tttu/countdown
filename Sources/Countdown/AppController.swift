@@ -173,10 +173,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation
         let request = try TimerRequest.resolve(raw, previous: state.previous, library: automations)
         switch request {
         case .timer(let input, let spec): try start(id, input: input, specification: spec)
-        case .hourly:
+        case .hourly(let limit):
             guard let index = state.open.firstIndex(where: { $0.id == id }) else { return }
             let order = state.sequence + 1
-            state.open[index].startHourly(now: Date(), order: order)
+            state.open[index].startHourly(now: Date(), order: order, limit: limit)
             state.sequence = order
             saveSoon()
             refresh()
