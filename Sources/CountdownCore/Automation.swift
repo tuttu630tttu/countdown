@@ -239,11 +239,14 @@ public struct AutomationStore {
 public enum TimerRequest {
     case timer(input: String, specification: TimeSpecification)
     case automation(AutomationDefinition)
+    case hourly
 
     public static func resolve(_ raw: String, previous: TimerNote?, library: AutomationLibrary) throws -> Self {
         let input = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if input == "hourly" { return .hourly }
         if input.isEmpty {
             guard let previous else { throw TimeInputError.invalid }
+            if previous.input == "hourly" { return .hourly }
             if let run = previous.automation {
                 guard let definition = library.named(run.definition.name) else {
                     throw AutomationError("「\(run.definition.name)」が見つかりません。設定のオートメーションを確認してください。")

@@ -281,9 +281,9 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
             NSApp.changeWindowsItem(window, title: title, filename: false)
         }
         let running = note.deadline != nil && !note.isFinished(at: now) || note.pausedRemaining != nil
-        labelField.isEditable = note.automation == nil || !running
-        if note.automation != nil { labelField.stringValue = note.label }
-        stopMenuItem?.isHidden = note.automation == nil || !running
+        labelField.isEditable = !note.isRepeating || !running
+        if note.isRepeating { labelField.stringValue = note.label }
+        stopMenuItem?.isHidden = !note.isRepeating || !running
         let compact = note.isCompact
         surface.rounded = compact
         let inputMode = !compact && !editingLabel && (editing || !running)
@@ -314,7 +314,7 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
             value.stringValue = RemainingTime.text(seconds: seconds, mode: app.state.preferences.effectiveDisplayMode)
         }
         if compact || editingLabel {
-            if note.automation?.stopped == true { value.stringValue = "中止しました" }
+            if note.automation?.stopped == true || (note.hourlyAligned == false && note.input == "hourly") { value.stringValue = "中止しました" }
             else if note.isFinished(at: now) { value.stringValue = "終了しました" }
             else if note.remaining(at: now) == nil { value.stringValue = "時間を設定" }
             else if note.pausedRemaining != nil { value.stringValue += " ⏸" }
@@ -330,7 +330,7 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
             hint.stringValue = editingLabel ? "一時停止中" : "一時停止中 · 再開するまで時間は進みません"
         }
         else if let deadline = note.deadline {
-            let progress = note.automation.map { "\($0.definition.name) · \($0.currentIndex + 1)/\($0.deadlines.count)\n" } ?? ""
+            let progress = note.hourlyAligned == true ? "毎時\n" : (note.automation.map { "\($0.definition.name) · \($0.currentIndex + 1)/\($0.deadlines.count)\n" } ?? "")
             hint.stringValue = progress + app.deadlineDescription(deadline) + " に終了"
         } else { hint.stringValue = "" }
         if editingLabel { hint.stringValue = [hint.stringValue, "Tabで時間入力"].filter { !$0.isEmpty }.joined(separator: "\n") }
@@ -347,7 +347,7 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
         let raw = inputField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         do {
             if raw.isEmpty, app.state.previous == nil {
-                hint.stringValue = prefix + "17:45・3m・オートメーション名 · Enterで開始"
+                hint.stringValue = prefix + "17:45・3m・hourly・オートメーション名 · Enterで開始"
                 return
             }
             switch try TimerRequest.resolve(raw, previous: app.state.previous, library: app.automations) {
@@ -363,6 +363,9 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
                     hint.stringValue = prefix + "\(definition.name) · \(run.currentIndex + 1)/\(run.deadlines.count) \(label)\n"
                         + app.deadlineDescription(run.deadlines[run.currentIndex]) + " に終了 · Enterで開始"
                 }
+            case .hourly:
+                let deadline = Calendar.current.nextDate(after: now, matching: DateComponents(minute: 0, second: 0), matchingPolicy: .nextTime)!
+                hint.stringValue = prefix + "毎時 · " + app.deadlineDescription(deadline) + " に終了 · Enterで開始"
             }
         } catch {
             if !app.automations.matching(raw).isEmpty {
@@ -533,7 +536,7 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
         _ = add("時間を設定…", #selector(contextEdit(_:)))
         _ = add("ラベルを編集…", #selector(contextLabel(_:)))
         _ = add("外観…", #selector(contextAppearance(_:)))
-        stopMenuItem = add("オートメーションを中止", #selector(contextStop(_:)))
+        stopMenuItem = add("繰り返しタイマーを中止", #selector(contextStop(_:)))
         let close = NSMenuItem(title: "閉じる", action: #selector(contextClose(_:)), keyEquivalent: "")
         close.target = self
         menu.addItem(.separator())

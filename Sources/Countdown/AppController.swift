@@ -173,6 +173,13 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation
         let request = try TimerRequest.resolve(raw, previous: state.previous, library: automations)
         switch request {
         case .timer(let input, let spec): try start(id, input: input, specification: spec)
+        case .hourly:
+            guard let index = state.open.firstIndex(where: { $0.id == id }) else { return }
+            let order = state.sequence + 1
+            state.open[index].startHourly(now: Date(), order: order)
+            state.sequence = order
+            saveSoon()
+            refresh()
         case .automation(let definition):
             guard let index = state.open.firstIndex(where: { $0.id == id }) else { return }
             let order = state.sequence + 1
@@ -216,6 +223,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation
                 completed.append((old, state.open[index].isFinished(at: now)))
             }
             if old.completionHandled != state.open[index].completionHandled
+                || old.deadline != state.open[index].deadline
                 || old.automation?.currentIndex != state.open[index].automation?.currentIndex { changed = true }
         }
         for (note, final) in completed { finish(note, final: final) }
@@ -423,7 +431,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation
             item.title = note.pausedRemaining == nil ? "一時停止" : "再開"
             return note.pausedRemaining != nil || (state.preferences.pauseEnabled && note.canPause && (note.remaining(at: Date()) ?? 0) > 0)
         case #selector(stopAutomationActive(_:)):
-            return active.flatMap { note($0.id) }.map { $0.automation != nil && !$0.isFinished(at: Date()) } ?? false
+            return active.flatMap { note($0.id) }.map { $0.isRepeating && !$0.isFinished(at: Date()) } ?? false
         default: return true
         }
     }
@@ -472,7 +480,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation
         add(timer, "終了日時を指定…", #selector(detailsActive(_:)), target: self)
         add(timer, "ラベルを編集…", #selector(labelActive(_:)), target: self)
         add(timer, "一時停止", #selector(pauseActive(_:)), target: self)
-        add(timer, "オートメーションを中止", #selector(stopAutomationActive(_:)), target: self)
+        add(timer, "繰り返しタイマーを中止", #selector(stopAutomationActive(_:)), target: self)
         let view = section("表示")
         add(view, "操作UIを隠す", #selector(controlsActive(_:)), "u", target: self, shift: true)
         add(view, "最前面に表示", #selector(floatActive(_:)), target: self)
