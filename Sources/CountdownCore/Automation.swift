@@ -63,8 +63,8 @@ public struct AutomationDefinition: Codable, Equatable {
         guard (try? TimeSpecification.parse(Self.key(name))) == nil else {
             throw AutomationError("「\(name)」は時間入力と重なるため、名前に使えません。")
         }
-        guard Self.key(name).split(whereSeparator: { $0.isWhitespace }).first != Substring(HourlyKeyword.keyword) else {
-            throw AutomationError("「\(name)」は毎時タイマーの入力と重なるため、名前に使えません。")
+        if let command = CommandInput.conflictingCommand(forName: name) {
+            throw AutomationError("「\(name)」は\(command.title)の入力と重なるため、名前に使えません。")
         }
         guard !steps.isEmpty else { throw AutomationError("「\(name)」には区間を1つ以上追加してください。") }
         for (index, step) in steps.enumerated() {
@@ -260,8 +260,11 @@ public enum TimerRequest {
             guard let input = previous.input, let spec = previous.specification else { throw TimeInputError.invalid }
             return .timer(input: input, specification: spec)
         }
-        if let command = try HourlyKeyword.parse(input) { return .hourly(limit: command) }
-        if let definition = library.named(input) { return .automation(definition) }
-        return .timer(input: input, specification: try TimeSpecification.parse(input))
+        let line = try CommandInput.parse(input)
+        if line.command == .hourly { return .hourly(limit: try HourlyKeyword.count(of: line)) }
+        switch try TimerObject.resolve(line.object, library: library) {
+        case .time(let input, let specification): return .timer(input: input, specification: specification)
+        case .automation(let definition): return .automation(definition)
+        }
     }
 }
