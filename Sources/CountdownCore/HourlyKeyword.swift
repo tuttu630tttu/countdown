@@ -1,28 +1,19 @@
 import Foundation
 
-/// Words that start the hourly timer, with tolerance for case, width, spaces and common spellings.
+/// The built-in command that starts the hourly timer.
+/// Kept in one place so that user-defined aliases can be added later.
 public enum HourlyKeyword {
-    /// The spelling shown in suggestions and completed into the input field.
-    public static let displayName = "毎時"
-    static let aliases = ["毎時", "まいじ", "マイジ", "毎正時", "1時間ごと", "一時間ごと", "hourly", "every hour", "maiji"]
+    public static let keyword = "hourly"
 
-    static func key(_ text: String) -> String {
-        text.folding(options: [.caseInsensitive, .widthInsensitive], locale: Locale(identifier: "en_US_POSIX"))
-            .filter { !$0.isWhitespace && $0 != "-" && $0 != "_" }
-    }
-
-    /// True when `text` is one of the hourly keywords.
+    /// True only for the exact keyword (surrounding whitespace ignored), like a command name.
     public static func matches(_ text: String) -> Bool {
-        let value = key(text)
-        return !value.isEmpty && aliases.contains { key($0) == value }
+        text.trimmingCharacters(in: .whitespacesAndNewlines) == keyword
     }
 
-    /// True when `text` is the beginning of an hourly keyword, for completion.
-    /// Inputs that are already valid times, or that start with a digit, are left alone.
-    public static func isCompletionPrefix(_ text: String) -> Bool {
-        let value = key(text)
-        guard let first = value.first, !first.isNumber,
-              (try? TimeSpecification.parse(text.trimmingCharacters(in: .whitespacesAndNewlines))) == nil else { return false }
-        return aliases.contains { key($0).hasPrefix(value) }
+    /// The keyword when `text` is a shorter beginning of it, for Tab completion.
+    public static func completion(for text: String) -> String? {
+        let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !value.isEmpty, value != keyword, keyword.hasPrefix(value) else { return nil }
+        return keyword
     }
 }

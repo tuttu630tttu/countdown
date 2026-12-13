@@ -213,7 +213,7 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
         labelField.stringValue = note.label
         labelField.setAccessibilityLabel("タイマーのラベル")
         labelField.didFocus = { [weak self] in self?.beginLabelEditing() }
-        inputField.placeholderString = "17:45 / 3m / 毎時 / 名前"
+        inputField.placeholderString = "17:45 / 3m / hourly / 名前"
         inputField.font = .monospacedSystemFont(ofSize: 17, weight: .regular)
         inputField.bezelStyle = .roundedBezel
         inputField.delegate = self
@@ -347,7 +347,7 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
         let raw = inputField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         do {
             if raw.isEmpty, app.state.previous == nil {
-                hint.stringValue = prefix + "17:45・3m・毎時・オートメーション名 · Enterで開始"
+                hint.stringValue = prefix + "17:45・3m・hourly・オートメーション名 · Enterで開始"
                 return
             }
             switch try TimerRequest.resolve(raw, previous: app.state.previous, library: app.automations) {
@@ -368,8 +368,10 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
                 hint.stringValue = prefix + "毎時 · " + app.deadlineDescription(deadline) + " に終了 · Enterで開始"
             }
         } catch {
-            if !suggestionCandidates(for: raw).isEmpty {
-                hint.stringValue = prefix + "Tab・→で補完 · ↑↓で選択 · Enterで開始"
+            if !app.automations.matching(raw).isEmpty {
+                hint.stringValue = prefix + "↑↓でオートメーションを選択 · Tabで補完 · Enterで開始"
+            } else if let keyword = HourlyKeyword.completion(for: raw) {
+                hint.stringValue = prefix + "Tabで \(keyword) に補完"
             } else { hint.stringValue = prefix + error.localizedDescription }
         }
     }
@@ -556,21 +558,15 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
     func reloadSuggestions() {
         guard !inputField.isHidden, window?.firstResponder === inputField.currentEditor(),
               let editor = inputField.currentEditor() as? NSTextView, !editor.hasMarkedText() else { suggestions.hide(); return }
-        suggestions.show(suggestionCandidates(for: inputField.stringValue), for: inputField)
+        suggestions.show(app.automations.matching(inputField.stringValue).map(\.name), for: inputField)
     }
 
-    /// The hourly keyword first, then matching automation names, without duplicates.
-    private func suggestionCandidates(for raw: String) -> [String] {
-        let names = app.automations.matching(raw).map(\.name)
-        guard HourlyKeyword.isCompletionPrefix(raw), !names.contains(HourlyKeyword.displayName) else { return names }
-        return [HourlyKeyword.displayName] + names
-    }
-
-    /// Puts the selected suggestion into the input field without starting the timer.
-    private func completeSuggestion(in textView: NSTextView) {
-        guard let selected = suggestions.selectedName else { return }
-        inputField.stringValue = selected
-        textView.setSelectedRange(NSRange(location: (selected as NSString).length, length: 0))
+    /// Shell-style Tab: the selected automation name, or the hourly keyword. Does not start the timer.
+    private func complete(in textView: NSTextView) {
+        let completion = suggestions.isVisible ? suggestions.selectedName : HourlyKeyword.completion(for: inputField.stringValue)
+        guard let completion else { return }
+        inputField.stringValue = completion
+        textView.setSelectedRange(NSRange(location: (completion as NSString).length, length: 0))
         suggestions.hide()
         error = nil
         updatePreview(at: Date())
@@ -603,13 +599,13 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
         if control === inputField, suggestions.isVisible, !textView.hasMarkedText() {
             if commandSelector == #selector(NSResponder.moveDown(_:)) { suggestions.move(1); return true }
             if commandSelector == #selector(NSResponder.moveUp(_:)) { suggestions.move(-1); return true }
-            if commandSelector == #selector(NSResponder.insertTab(_:)) { completeSuggestion(in: textView); return true }
-            if commandSelector == #selector(NSResponder.moveRight(_:)),
-               textView.selectedRange() == NSRange(location: (textView.string as NSString).length, length: 0) {
-                completeSuggestion(in: textView); return true
-            }
             if commandSelector == #selector(NSResponder.insertNewline(_:)) { beginTimer(); return true }
             if commandSelector == #selector(NSResponder.cancelOperation(_:)) { suggestions.hide(); return true }
+        }
+        if control === inputField, commandSelector == #selector(NSResponder.insertTab(_:)), !textView.hasMarkedText(),
+           suggestions.isVisible || HourlyKeyword.completion(for: inputField.stringValue) != nil {
+            complete(in: textView)
+            return true
         }
         if control === labelField, !textView.hasMarkedText() {
             if commandSelector == #selector(NSResponder.insertNewline(_:)) {

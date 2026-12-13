@@ -63,6 +63,9 @@ public struct AutomationDefinition: Codable, Equatable {
         guard (try? TimeSpecification.parse(Self.key(name))) == nil else {
             throw AutomationError("「\(name)」は時間入力と重なるため、名前に使えません。")
         }
+        guard Self.key(name) != Self.key(HourlyKeyword.keyword) else {
+            throw AutomationError("「\(name)」は毎時タイマーの入力と重なるため、名前に使えません。")
+        }
         guard !steps.isEmpty else { throw AutomationError("「\(name)」には区間を1つ以上追加してください。") }
         for (index, step) in steps.enumerated() {
             do {
@@ -255,8 +258,8 @@ public enum TimerRequest {
             guard let input = previous.input, let spec = previous.specification else { throw TimeInputError.invalid }
             return .timer(input: input, specification: spec)
         }
-        if let definition = library.named(input) { return .automation(definition) }
         if HourlyKeyword.matches(input) { return .hourly }
+        if let definition = library.named(input) { return .automation(definition) }
         return .timer(input: input, specification: try TimeSpecification.parse(input))
     }
 }
