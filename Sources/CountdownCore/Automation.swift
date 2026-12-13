@@ -97,7 +97,7 @@ public struct AutomationDefinition: Codable, Equatable {
                     throw AutomationError("区間\(index + 1)の時刻を今日の日付で計算できませんでした。")
                 }
                 end = date
-            case .date: throw AutomationError("オートメーションでは日付指定を使えません。")
+            case .date, .minuteOfHour: throw AutomationError("オートメーションでは日付指定を使えません。")
             }
             if let previous = deadlines.last, end <= previous {
                 throw AutomationError("「\(name)」の区間\(index + 1): 終了時刻は前の区間より後にしてください。時刻はすべて今日として扱います。")
@@ -242,14 +242,16 @@ public struct AutomationStore {
 public enum TimerRequest {
     case timer(input: String, specification: TimeSpecification)
     case automation(AutomationDefinition)
-    case hourly(limit: Int?)
+    /// `every 30m -c 3`, or `hourly` as `every :00`.
+    case repeating(RepeatRequest)
 
     public static func resolve(_ raw: String, previous: TimerNote?, library: AutomationLibrary) throws -> Self {
         let input = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         if input.isEmpty {
             guard let previous else { throw TimeInputError.invalid }
-            if previous.hourlyAligned != nil, let input = previous.input, let command = try? HourlyKeyword.parse(input) {
-                return .hourly(limit: command)
+            // A new run of the same command, counted again from 1.
+            if previous.repeating != nil, let input = previous.input, !input.isEmpty {
+                return try resolve(input, previous: nil, library: library)
             }
             if let run = previous.automation {
                 guard let definition = library.named(run.definition.name) else {
@@ -261,7 +263,10 @@ public enum TimerRequest {
             return .timer(input: input, specification: spec)
         }
         let line = try CommandInput.parse(input)
-        if line.command == .hourly { return .hourly(limit: try HourlyKeyword.count(of: line)) }
+        if line.command != nil {
+            if library.named(line.object) != nil { throw RepeatInputError.automationNotSupported }
+            return .repeating(try RepeatRequest.parse(line))
+        }
         switch try TimerObject.resolve(line.object, library: library) {
         case .time(let input, let specification): return .timer(input: input, specification: specification)
         case .automation(let definition): return .automation(definition)

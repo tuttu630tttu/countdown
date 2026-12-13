@@ -173,10 +173,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation
         let request = try TimerRequest.resolve(raw, previous: state.previous, library: automations)
         switch request {
         case .timer(let input, let spec): try start(id, input: input, specification: spec)
-        case .hourly(let limit):
+        case .repeating(let repeatRequest):
             guard let index = state.open.firstIndex(where: { $0.id == id }) else { return }
             let order = state.sequence + 1
-            state.open[index].startHourly(now: Date(), order: order, limit: limit)
+            try state.open[index].start(repeating: repeatRequest, now: Date(), order: order)
             state.sequence = order
             saveSoon()
             refresh()
@@ -220,13 +220,14 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation
         for index in state.open.indices {
             let old = state.open[index]
             if state.open[index].completeIfNeeded(at: now, allowEffects: effects) {
-                // Automations notify with the finished step's label; hourly timers need the updated count.
-                let notified = state.open[index].hourlyAligned == true ? state.open[index] : old
+                // Automations notify with the finished step's label; repeating timers need the updated count.
+                let notified = state.open[index].repeating != nil ? state.open[index] : old
                 completed.append((notified, state.open[index].isFinished(at: now)))
             }
             if old.completionHandled != state.open[index].completionHandled
                 || old.deadline != state.open[index].deadline
-                || old.automation?.currentIndex != state.open[index].automation?.currentIndex { changed = true }
+                || old.automation?.currentIndex != state.open[index].automation?.currentIndex
+                || old.repeating != state.open[index].repeating { changed = true }
         }
         for (note, final) in completed { finish(note, final: final) }
         refresh(at: now)
@@ -246,8 +247,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation
         if state.preferences.notificationsEnabled {
             let content = UNMutableNotificationContent()
             content.title = note.label.isEmpty ? (note.automation?.definition.name ?? "タイマー") : note.label
-            if note.hourlyAligned == true {
-                content.body = "正時になりました（\(note.hourlyCount ?? 0)回目）" + (final ? " · 終了しました" : "")
+            if let run = note.repeating {
+                content.body = run.notificationBody(final: final)
             } else {
                 content.body = final ? "終了しました" : "この区間が終了し、次の区間へ進みました"
             }
@@ -410,7 +411,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation
     @objc private func showHelp(_ sender: Any?) {
         let alert = NSAlert()
         alert.messageText = "時間の付箋を置く"
-        alert.informativeText = "17:45 / 1745 / 17 / 9:5:3 → 次に来るその時刻\n3m / 1h30m / 90s → 今からその長さ\n保存したオートメーション名 → 区間を順番に実行\n名前の候補は↑↓とEnterで選択\n⌘, の「オートメーションを作成・管理…」で編集\n\n空欄でEnter → 前回の指定を再利用\nラベル欄でTab → 時間入力へ切り替え\nラベル欄でEnter → 未開始・終了後は時間入力／実行中は編集終了\n数字をダブルクリック → 時間を変更\nカレンダーボタン → 終了日時を指定\nスライダーボタン → この窓の外観\n\n⌘N 新規　⌘W 閉じる　⇧⌘T 復元\n⇧⌘U 操作UIの表示切り替え\n⌘M 最小化　⌘H アプリを隠す\n⌘, 設定　⌘Q 保存して終了\n\n設定で表示を分・時:分:秒・自動から選べます。\n小窓でもラベルがあれば表示します。\n小窓のダブルクリック動作は設定で選べます。\n最小化やスリープでも時間は進みます。\n\n閉じた窓は直近30件まで復元できます。\n閉じた窓は通知せず、復元時に元の締切から表示します。"
+        alert.informativeText = "17:45 / 1745 / 17 / 9:5:3 → 次に来るその時刻\n3m / 1h30m / 90s → 今からその長さ\n:00 / :30 → 次に来るその分\nevery 30m / every 12:00 → 終わるたびに繰り返す（-c 3 で3回）\nhourly → 毎時ちょうど（every :00 と同じ）\n保存したオートメーション名 → 区間を順番に実行\n名前の候補は↑↓とEnterで選択\n⌘, の「オートメーションを作成・管理…」で編集\n\n空欄でEnter → 前回の指定を再利用\nラベル欄でTab → 時間入力へ切り替え\nラベル欄でEnter → 未開始・終了後は時間入力／実行中は編集終了\n数字をダブルクリック → 時間を変更\nカレンダーボタン → 終了日時を指定\nスライダーボタン → この窓の外観\n\n⌘N 新規　⌘W 閉じる　⇧⌘T 復元\n⇧⌘U 操作UIの表示切り替え\n⌘M 最小化　⌘H アプリを隠す\n⌘, 設定　⌘Q 保存して終了\n\n設定で表示を分・時:分:秒・自動から選べます。\n小窓でもラベルがあれば表示します。\n小窓のダブルクリック動作は設定で選べます。\n最小化やスリープでも時間は進みます。\n\n閉じた窓は直近30件まで復元できます。\n閉じた窓は通知せず、復元時に元の締切から表示します。"
         alert.addButton(withTitle: "OK")
         alert.runModal()
     }

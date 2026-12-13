@@ -5,7 +5,7 @@ public enum TimeInputError: Error, LocalizedError {
 
     public var errorDescription: String? {
         switch self {
-        case .invalid: return "17:45、1745、17、3m または hourly の形式で入力してください。"
+        case .invalid: return "17:45、1745、17、3m、:00 または every 30m・hourly の形式で入力してください。"
         case .tooLong: return "時間の長さは365日以内で指定してください。"
         case .pastDate: return "指定した日時は過ぎています。終了日時を指定し直してください。"
         }
@@ -16,9 +16,17 @@ public enum TimeSpecification: Codable, Equatable {
     case duration(TimeInterval)
     case clock(hour: Int, minute: Int, second: Int)
     case date(Date)
+    /// `:00` or `:30`: the next time the clock shows that minute, in any hour.
+    case minuteOfHour(minute: Int)
 
     public static func parse(_ raw: String) throws -> TimeSpecification {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if text.hasPrefix(":") {
+            let digits = text.dropFirst()
+            guard digits.count == 2, digits.utf8.allSatisfy({ (48...57).contains($0) }),
+                  let minute = Int(digits), minute < 60 else { throw TimeInputError.invalid }
+            return .minuteOfHour(minute: minute)
+        }
         if text.contains(":") {
             let pieces = text.split(separator: ":", omittingEmptySubsequences: false)
             guard (2...3).contains(pieces.count), pieces.allSatisfy({
@@ -68,6 +76,10 @@ public enum TimeSpecification: Codable, Equatable {
         case .date(let date):
             guard date > now else { throw TimeInputError.pastDate }
             return date
+        case .minuteOfHour(let minute):
+            guard let result = calendar.nextDate(after: now, matching: DateComponents(minute: minute, second: 0),
+                matchingPolicy: .nextTime) else { throw TimeInputError.invalid }
+            return result
         }
     }
 }
