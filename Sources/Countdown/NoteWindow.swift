@@ -213,7 +213,7 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
         labelField.stringValue = note.label
         labelField.setAccessibilityLabel("タイマーのラベル")
         labelField.didFocus = { [weak self] in self?.beginLabelEditing() }
-        inputField.placeholderString = "17:45 / 3m / 名前"
+        inputField.placeholderString = "17:45 / 3m / hourly / 名前"
         inputField.font = .monospacedSystemFont(ofSize: 17, weight: .regular)
         inputField.bezelStyle = .roundedBezel
         inputField.delegate = self
@@ -281,9 +281,10 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
             NSApp.changeWindowsItem(window, title: title, filename: false)
         }
         let running = note.deadline != nil && !note.isFinished(at: now) || note.pausedRemaining != nil
+        // Automations rename the label per step; hourly timers keep the user's label editable.
         labelField.isEditable = note.automation == nil || !running
         if note.automation != nil { labelField.stringValue = note.label }
-        stopMenuItem?.isHidden = note.automation == nil || !running
+        stopMenuItem?.isHidden = !note.isRepeating || !running
         let compact = note.isCompact
         surface.rounded = compact
         let inputMode = !compact && !editingLabel && (editing || !running)
@@ -314,7 +315,7 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
             value.stringValue = RemainingTime.text(seconds: seconds, mode: app.state.preferences.effectiveDisplayMode)
         }
         if compact || editingLabel {
-            if note.automation?.stopped == true { value.stringValue = "中止しました" }
+            if note.isStopped { value.stringValue = "中止しました" }
             else if note.isFinished(at: now) { value.stringValue = "終了しました" }
             else if note.remaining(at: now) == nil { value.stringValue = "時間を設定" }
             else if note.pausedRemaining != nil { value.stringValue += " ⏸" }
@@ -330,7 +331,8 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
             hint.stringValue = editingLabel ? "一時停止中" : "一時停止中 · 再開するまで時間は進みません"
         }
         else if let deadline = note.deadline {
-            let progress = note.automation.map { "\($0.definition.name) · \($0.currentIndex + 1)/\($0.deadlines.count)\n" } ?? ""
+            let progress = note.hourlyAligned == true
+                ? "毎時 · " + (note.hourlyLimit.map { "\(note.hourlyCount ?? 0)/\($0)" } ?? "\(note.hourlyCount ?? 0)回経過") + "\n" : (note.automation.map { "\($0.definition.name) · \($0.currentIndex + 1)/\($0.deadlines.count)\n" } ?? "")
             hint.stringValue = progress + app.deadlineDescription(deadline) + " に終了"
         } else { hint.stringValue = "" }
         if editingLabel { hint.stringValue = [hint.stringValue, "Tabで時間入力"].filter { !$0.isEmpty }.joined(separator: "\n") }
@@ -343,11 +345,11 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
     private func updatePreview(at now: Date) {
         if let error { hint.stringValue = error; return }
         let finished = app.note(id)?.isFinished(at: now) == true && !editing
-        let prefix = finished ? (app.note(id)?.automation?.stopped == true ? "中止しました\n" : "終了しました\n") : ""
+        let prefix = finished ? (app.note(id)?.isStopped == true ? "中止しました\n" : "終了しました\n") : ""
         let raw = inputField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         do {
             if raw.isEmpty, app.state.previous == nil {
-                hint.stringValue = prefix + "17:45・3m・オートメーション名 · Enterで開始"
+                hint.stringValue = prefix + "17:45・3m・hourly・オートメーション名 · Enterで開始"
                 return
             }
             switch try TimerRequest.resolve(raw, previous: app.state.previous, library: app.automations) {
@@ -363,10 +365,17 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
                     hint.stringValue = prefix + "\(definition.name) · \(run.currentIndex + 1)/\(run.deadlines.count) \(label)\n"
                         + app.deadlineDescription(run.deadlines[run.currentIndex]) + " に終了 · Enterで開始"
                 }
+            case .hourly(let limit):
+                let first = TimerNote.nextHour(after: now)
+                let end = limit.flatMap { Calendar.current.date(byAdding: .hour, value: $0 - 1, to: first) } ?? first
+                hint.stringValue = prefix + "毎時" + (limit.map { " · \($0)回" } ?? "") + " · "
+                    + app.deadlineDescription(end) + " に終了 · Enterで開始"
             }
         } catch {
             if !app.automations.matching(raw).isEmpty {
-                hint.stringValue = prefix + "↑↓でオートメーションを選択 · Enterで開始"
+                hint.stringValue = prefix + "↑↓でオートメーションを選択 · Tabで補完 · Enterで開始"
+            } else if let keyword = HourlyKeyword.completion(for: raw) {
+                hint.stringValue = prefix + "Tabで \(keyword) に補完"
             } else { hint.stringValue = prefix + error.localizedDescription }
         }
     }
@@ -533,7 +542,7 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
         _ = add("時間を設定…", #selector(contextEdit(_:)))
         _ = add("ラベルを編集…", #selector(contextLabel(_:)))
         _ = add("外観…", #selector(contextAppearance(_:)))
-        stopMenuItem = add("オートメーションを中止", #selector(contextStop(_:)))
+        stopMenuItem = add("繰り返しタイマーを中止", #selector(contextStop(_:)))
         let close = NSMenuItem(title: "閉じる", action: #selector(contextClose(_:)), keyEquivalent: "")
         close.target = self
         menu.addItem(.separator())
@@ -553,7 +562,18 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
     func reloadSuggestions() {
         guard !inputField.isHidden, window?.firstResponder === inputField.currentEditor(),
               let editor = inputField.currentEditor() as? NSTextView, !editor.hasMarkedText() else { suggestions.hide(); return }
-        suggestions.show(app.automations.matching(inputField.stringValue), for: inputField)
+        suggestions.show(app.automations.matching(inputField.stringValue).map(\.name), for: inputField)
+    }
+
+    /// Shell-style Tab: the selected automation name, or the hourly keyword. Does not start the timer.
+    private func complete(in textView: NSTextView) {
+        let completion = suggestions.isVisible ? suggestions.selectedName : HourlyKeyword.completion(for: inputField.stringValue)
+        guard let completion else { return }
+        inputField.stringValue = completion
+        textView.setSelectedRange(NSRange(location: (completion as NSString).length, length: 0))
+        suggestions.hide()
+        error = nil
+        updatePreview(at: Date())
     }
 
     func controlTextDidBeginEditing(_ notification: Notification) {
@@ -585,6 +605,11 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
             if commandSelector == #selector(NSResponder.moveUp(_:)) { suggestions.move(-1); return true }
             if commandSelector == #selector(NSResponder.insertNewline(_:)) { beginTimer(); return true }
             if commandSelector == #selector(NSResponder.cancelOperation(_:)) { suggestions.hide(); return true }
+        }
+        if control === inputField, commandSelector == #selector(NSResponder.insertTab(_:)), !textView.hasMarkedText(),
+           suggestions.isVisible || HourlyKeyword.completion(for: inputField.stringValue) != nil {
+            complete(in: textView)
+            return true
         }
         if control === labelField, !textView.hasMarkedText() {
             if commandSelector == #selector(NSResponder.insertNewline(_:)) {

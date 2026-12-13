@@ -41,8 +41,8 @@ final class AutomationSuggestions: NSObject {
         ])
     }
 
-    func show(_ definitions: [AutomationDefinition], for field: NSTextField) {
-        let next = Array(definitions.prefix(6).map(\.name))
+    func show(_ candidates: [String], for field: NSTextField) {
+        let next = Array(candidates.prefix(6))
         guard !next.isEmpty, let parent = field.window else { hide(); return }
         if names != next {
             names = next

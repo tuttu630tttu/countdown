@@ -63,6 +63,9 @@ public struct AutomationDefinition: Codable, Equatable {
         guard (try? TimeSpecification.parse(Self.key(name))) == nil else {
             throw AutomationError("「\(name)」は時間入力と重なるため、名前に使えません。")
         }
+        guard Self.key(name).split(whereSeparator: { $0.isWhitespace }).first != Substring(HourlyKeyword.keyword) else {
+            throw AutomationError("「\(name)」は毎時タイマーの入力と重なるため、名前に使えません。")
+        }
         guard !steps.isEmpty else { throw AutomationError("「\(name)」には区間を1つ以上追加してください。") }
         for (index, step) in steps.enumerated() {
             do {
@@ -239,11 +242,15 @@ public struct AutomationStore {
 public enum TimerRequest {
     case timer(input: String, specification: TimeSpecification)
     case automation(AutomationDefinition)
+    case hourly(limit: Int?)
 
     public static func resolve(_ raw: String, previous: TimerNote?, library: AutomationLibrary) throws -> Self {
         let input = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         if input.isEmpty {
             guard let previous else { throw TimeInputError.invalid }
+            if previous.hourlyAligned != nil, let input = previous.input, let command = try? HourlyKeyword.parse(input) {
+                return .hourly(limit: command)
+            }
             if let run = previous.automation {
                 guard let definition = library.named(run.definition.name) else {
                     throw AutomationError("「\(run.definition.name)」が見つかりません。設定のオートメーションを確認してください。")
@@ -253,6 +260,7 @@ public enum TimerRequest {
             guard let input = previous.input, let spec = previous.specification else { throw TimeInputError.invalid }
             return .timer(input: input, specification: spec)
         }
+        if let command = try HourlyKeyword.parse(input) { return .hourly(limit: command) }
         if let definition = library.named(input) { return .automation(definition) }
         return .timer(input: input, specification: try TimeSpecification.parse(input))
     }
