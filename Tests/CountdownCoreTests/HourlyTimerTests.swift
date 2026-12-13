@@ -27,6 +27,16 @@ import Foundation
         #expect(note.inputOrder == 3)
     }
 
+    @Test func keepsTheUserLabelAndFillsOnlyAnEmptyOne() {
+        var empty = TimerNote()
+        empty.startHourly(now: now, order: 1, calendar: calendar)
+        #expect(empty.label == "毎時")
+        var named = TimerNote()
+        named.label = "水を飲む"
+        named.startHourly(now: now, order: 1, calendar: calendar)
+        #expect(named.label == "水を飲む")
+    }
+
     @Test func repeatsEveryHourWithOneEventPerBoundary() {
         var note = TimerNote()
         note.startHourly(now: now, order: 1, calendar: calendar)

@@ -80,7 +80,7 @@ public struct TimerNote: Codable, Identifiable {
     public var canPause: Bool { !isRepeating && specification?.canPause == true }
     public var isRepeating: Bool { automation != nil || hourlyAligned == true }
     /// True after the user stopped an automation or an hourly timer.
-    public var isStopped: Bool { automation?.stopped == true || (hourlyAligned == false && input == "hourly") }
+    public var isStopped: Bool { automation?.stopped == true || (hourlyAligned == false && input == HourlyKeyword.keyword) }
 
     /// The next top of the hour strictly after `date`.
     public static func nextHour(after date: Date, calendar: Calendar = .current) -> Date {
@@ -154,8 +154,8 @@ public struct TimerNote: Codable, Identifiable {
     public mutating func startHourly(now: Date, order: Int, calendar: Calendar = .current) {
         hourlyAligned = true
         automation = nil
-        input = "hourly"
-        label = "毎時"
+        input = HourlyKeyword.keyword
+        if label.isEmpty { label = "毎時" }
         specification = .duration(3600)
         deadline = Self.nextHour(after: now, calendar: calendar)
         pausedRemaining = nil

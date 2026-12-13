@@ -281,8 +281,9 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
             NSApp.changeWindowsItem(window, title: title, filename: false)
         }
         let running = note.deadline != nil && !note.isFinished(at: now) || note.pausedRemaining != nil
-        labelField.isEditable = !note.isRepeating || !running
-        if note.isRepeating { labelField.stringValue = note.label }
+        // Automations rename the label per step; hourly timers keep the user's label editable.
+        labelField.isEditable = note.automation == nil || !running
+        if note.automation != nil { labelField.stringValue = note.label }
         stopMenuItem?.isHidden = !note.isRepeating || !running
         let compact = note.isCompact
         surface.rounded = compact

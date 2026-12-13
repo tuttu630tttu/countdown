@@ -248,7 +248,7 @@ public enum TimerRequest {
         let input = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         if input.isEmpty {
             guard let previous else { throw TimeInputError.invalid }
-            if previous.input == "hourly" { return .hourly }
+            if previous.input == HourlyKeyword.keyword { return .hourly }
             if let run = previous.automation {
                 guard let definition = library.named(run.definition.name) else {
                     throw AutomationError("「\(run.definition.name)」が見つかりません。設定のオートメーションを確認してください。")
