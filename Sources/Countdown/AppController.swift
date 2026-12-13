@@ -220,7 +220,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation
         for index in state.open.indices {
             let old = state.open[index]
             if state.open[index].completeIfNeeded(at: now, allowEffects: effects) {
-                completed.append((old, state.open[index].isFinished(at: now)))
+                // Automations notify with the finished step's label; hourly timers need the updated count.
+                let notified = state.open[index].hourlyAligned == true ? state.open[index] : old
+                completed.append((notified, state.open[index].isFinished(at: now)))
             }
             if old.completionHandled != state.open[index].completionHandled
                 || old.deadline != state.open[index].deadline
@@ -244,7 +246,11 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation
         if state.preferences.notificationsEnabled {
             let content = UNMutableNotificationContent()
             content.title = note.label.isEmpty ? (note.automation?.definition.name ?? "タイマー") : note.label
-            content.body = final ? "終了しました" : "この区間が終了し、次の区間へ進みました"
+            if note.hourlyAligned == true {
+                content.body = "正時になりました（\(note.hourlyCount ?? 0)回目）" + (final ? " · 終了しました" : "")
+            } else {
+                content.body = final ? "終了しました" : "この区間が終了し、次の区間へ進みました"
+            }
             // Sound is an independent opt-in and is played above, once.
             let request = UNNotificationRequest(identifier: note.id.uuidString, content: content, trigger: nil)
             UNUserNotificationCenter.current().add(request) { error in

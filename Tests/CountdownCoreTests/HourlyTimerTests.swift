@@ -76,7 +76,7 @@ import Foundation
         #expect(try HourlyKeyword.parse(" hourly  3 ") == .some(3))
         #expect(try HourlyKeyword.parse("3m") == nil)
         #expect(try HourlyKeyword.parse("Hourly 3") == nil)
-        for text in ["hourly 0", "hourly -1", "hourly abc", "hourly 3 4", "hourly ３", "hourly 8761", "hourly 1.5"] {
+        for text in ["hourly 0", "hourly -1", "hourly abc", "hourly 3 4", "hourly ３", "hourly 8761", "hourly 1.5", "hourly +3"] {
             #expect(throws: HourlyInputError.self) { try HourlyKeyword.parse(text) }
         }
         guard case .hourly(let limit) = try TimerRequest.resolve("hourly 3", previous: nil, library: AutomationLibrary()) else {

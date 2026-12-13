@@ -13,7 +13,7 @@ public enum HourlyKeyword {
         let words = text.split(whereSeparator: { $0.isWhitespace })
         guard words.first == Substring(keyword) else { return nil }
         if words.count == 1 { return .some(nil) }
-        guard words.count == 2, words[1].allSatisfy(\.isASCII), let count = Int(words[1]), (1...maximumCount).contains(count) else {
+        guard words.count == 2, words[1].allSatisfy({ $0.isASCII && $0.isNumber }), let count = Int(words[1]), (1...maximumCount).contains(count) else {
             throw HourlyInputError()
         }
         return .some(count)
