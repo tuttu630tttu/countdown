@@ -314,7 +314,7 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
             value.stringValue = RemainingTime.text(seconds: seconds, mode: app.state.preferences.effectiveDisplayMode)
         }
         if compact || editingLabel {
-            if note.automation?.stopped == true || (note.hourlyAligned == false && note.input == "hourly") { value.stringValue = "中止しました" }
+            if note.isStopped { value.stringValue = "中止しました" }
             else if note.isFinished(at: now) { value.stringValue = "終了しました" }
             else if note.remaining(at: now) == nil { value.stringValue = "時間を設定" }
             else if note.pausedRemaining != nil { value.stringValue += " ⏸" }
@@ -343,7 +343,7 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
     private func updatePreview(at now: Date) {
         if let error { hint.stringValue = error; return }
         let finished = app.note(id)?.isFinished(at: now) == true && !editing
-        let prefix = finished ? (app.note(id)?.automation?.stopped == true ? "中止しました\n" : "終了しました\n") : ""
+        let prefix = finished ? (app.note(id)?.isStopped == true ? "中止しました\n" : "終了しました\n") : ""
         let raw = inputField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         do {
             if raw.isEmpty, app.state.previous == nil {
@@ -364,7 +364,7 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
                         + app.deadlineDescription(run.deadlines[run.currentIndex]) + " に終了 · Enterで開始"
                 }
             case .hourly:
-                let deadline = Calendar.current.nextDate(after: now, matching: DateComponents(minute: 0, second: 0), matchingPolicy: .nextTime)!
+                let deadline = TimerNote.nextHour(after: now)
                 hint.stringValue = prefix + "毎時 · " + app.deadlineDescription(deadline) + " に終了 · Enterで開始"
             }
         } catch {

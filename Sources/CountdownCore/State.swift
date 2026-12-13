@@ -79,6 +79,15 @@ public struct TimerNote: Codable, Identifiable {
     public var isCompact: Bool { controlsHidden == true }
     public var canPause: Bool { !isRepeating && specification?.canPause == true }
     public var isRepeating: Bool { automation != nil || hourlyAligned == true }
+    /// True after the user stopped an automation or an hourly timer.
+    public var isStopped: Bool { automation?.stopped == true || (hourlyAligned == false && input == "hourly") }
+
+    /// The next top of the hour strictly after `date`.
+    public static func nextHour(after date: Date, calendar: Calendar = .current) -> Date {
+        calendar.nextDate(after: date, matching: DateComponents(minute: 0, second: 0), matchingPolicy: .nextTime)
+            ?? calendar.dateInterval(of: .hour, for: date)?.end
+            ?? date.addingTimeInterval(3600)
+    }
 
     public init(appearance: Appearance = Appearance()) { self.appearance = appearance }
 
@@ -117,11 +126,9 @@ public struct TimerNote: Codable, Identifiable {
     }
 
     /// Returns true once per eligible completion, including automation boundaries.
-    public mutating func completeIfNeeded(at now: Date, allowEffects: Bool) -> Bool {
+    public mutating func completeIfNeeded(at now: Date, allowEffects: Bool, calendar: Calendar = .current) -> Bool {
         if hourlyAligned == true, isFinished(at: now) {
-            var calendar = Calendar.current
-            calendar.timeZone = .current
-            deadline = calendar.nextDate(after: now, matching: DateComponents(minute: 0, second: 0), matchingPolicy: .nextTime)!
+            deadline = Self.nextHour(after: now, calendar: calendar)
             completionHandled = false
             return allowEffects
         }
@@ -150,7 +157,7 @@ public struct TimerNote: Codable, Identifiable {
         input = "hourly"
         label = "毎時"
         specification = .duration(3600)
-        deadline = calendar.nextDate(after: now, matching: DateComponents(minute: 0, second: 0), matchingPolicy: .nextTime)!
+        deadline = Self.nextHour(after: now, calendar: calendar)
         pausedRemaining = nil
         completionHandled = false
         inputOrder = order
