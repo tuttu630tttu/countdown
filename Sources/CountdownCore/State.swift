@@ -75,6 +75,8 @@ public struct TimerNote: Codable, Identifiable {
     public var expandedFrame: WindowFrame?
     public var automation: AutomationRun?
     public var hourlyAligned: Bool?
+    /// Tops of the hour reached since the hourly timer started.
+    public var hourlyCount: Int?
 
     public var isCompact: Bool { controlsHidden == true }
     public var canPause: Bool { !isRepeating && specification?.canPause == true }
@@ -127,8 +129,12 @@ public struct TimerNote: Codable, Identifiable {
 
     /// Returns true once per eligible completion, including automation boundaries.
     public mutating func completeIfNeeded(at now: Date, allowEffects: Bool, calendar: Calendar = .current) -> Bool {
-        if hourlyAligned == true, isFinished(at: now) {
-            deadline = Self.nextHour(after: now, calendar: calendar)
+        if hourlyAligned == true, isFinished(at: now), let reached = deadline {
+            let next = Self.nextHour(after: now, calendar: calendar)
+            // Counts every boundary between the old and new deadline, including ones passed during sleep.
+            let passed = max(1, calendar.dateComponents([.hour], from: reached, to: next).hour ?? 1)
+            hourlyCount = (hourlyCount ?? 0) + passed
+            deadline = next
             completionHandled = false
             return allowEffects
         }
@@ -156,6 +162,7 @@ public struct TimerNote: Codable, Identifiable {
         automation = nil
         input = HourlyKeyword.keyword
         if label.isEmpty { label = "毎時" }
+        hourlyCount = 0
         specification = .duration(3600)
         deadline = Self.nextHour(after: now, calendar: calendar)
         pausedRemaining = nil

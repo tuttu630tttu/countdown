@@ -56,6 +56,21 @@ import Foundation
         #expect(note.deadline == date("2026-11-10T15:00:00+09:00"))
     }
 
+    @Test func countsEveryTopOfTheHourIncludingDuringSleep() throws {
+        var note = TimerNote()
+        note.startHourly(now: now, order: 1, calendar: calendar)
+        #expect(note.hourlyCount == 0)
+        expectFired(note.completeIfNeeded(at: date("2026-11-10T11:00:00+09:00"), allowEffects: true, calendar: calendar))
+        #expect(note.hourlyCount == 1)
+        expectFired(!note.completeIfNeeded(at: date("2026-11-10T11:30:00+09:00"), allowEffects: true, calendar: calendar))
+        #expect(note.hourlyCount == 1)
+        note = try JSONDecoder().decode(TimerNote.self, from: JSONEncoder().encode(note))
+        expectFired(!note.completeIfNeeded(at: date("2026-11-10T14:20:00+09:00"), allowEffects: false, calendar: calendar))
+        #expect(note.hourlyCount == 4)
+        note.startHourly(now: date("2026-11-10T14:30:00+09:00"), order: 2, calendar: calendar)
+        #expect(note.hourlyCount == 0)
+    }
+
     @Test func stoppingEndsTheRepetition() {
         var note = TimerNote()
         note.startHourly(now: now, order: 1, calendar: calendar)
