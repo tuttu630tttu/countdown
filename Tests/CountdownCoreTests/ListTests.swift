@@ -153,7 +153,10 @@ import Foundation
         #expect(note.label == "休憩")
         #expect(note.deadline == at("09:20:00"))
         #expect(note.list?.progress == "2/3")
-        #expect(throws: ListInputError.allPassed) { try started("8:50; 10:30", at: at("11:00:00")) }
+        // When today's plan is over, it runs as the next day's, like Enter after it ended.
+        let tomorrow = try started("8:50; 10:30", at: at("11:00:00"))
+        #expect(tomorrow.deadline == at("08:50:00", day: 11))
+        #expect(tomorrow.list?.progress == "1/2")
         // A list that starts with a duration always starts now.
         #expect(try started("30m; 8:50", at: at("11:00:00")).deadline == at("11:30:00"))
     }

@@ -175,7 +175,7 @@ public struct ListRequest: Equatable {
 }
 
 public enum ListInputError: Error, LocalizedError, Equatable {
-    case emptyElement, unbalancedParentheses, tooDeep, labelTooLong, repeatingListNotSupported, allPassed
+    case emptyElement, unbalancedParentheses, tooDeep, labelTooLong, repeatingListNotSupported
     case endlessNotLast(String)
     case optionNeedsCommand(String)
     case unknownGroupOption(String)
@@ -189,7 +189,6 @@ public enum ListInputError: Error, LocalizedError, Equatable {
         case .tooDeep: return "( ) の入れ子は\(ListRequest.maximumDepth)段までです。"
         case .labelTooLong: return "ラベルは\(ListRequest.maximumLabelLength)文字以内にしてください。"
         case .repeatingListNotSupported: return "every でリストを繰り返すのはまだ使えません。"
-        case .allPassed: return "リストの時刻は今日の分がすべて過ぎています。"
         case .endlessNotLast(let object): return "-c のない every \(object) は終わらないので、リストの最後にだけ置けます。"
         case .optionNeedsCommand(let option): return "\(option) は every・hourly に付けてください（時間に付けられるのは -l だけです）。"
         case .unknownGroupOption(let word): return "( ) の後には -l ラベルだけを書けます（\(word)）。"
@@ -275,6 +274,8 @@ public struct ListRun: Codable, Equatable {
 
     /// The first deadline when the list starts at `now`. A list that starts with a time counts from today,
     /// like an automation, and starts with the first element that has not ended yet.
+    /// When every element of today's plan has ended, it starts from the next such time, usually tomorrow,
+    /// as running the list again after it ended would.
     public mutating func start(at now: Date, calendar: Calendar = .current) throws -> Date {
         index = 0
         round = 0
@@ -284,8 +285,10 @@ public struct ListRun: Codable, Equatable {
         let first = try current.specification.deadline(from: begin, calendar: calendar)
         if first > now { return first }
         let result = try catchUp(from: first, now: now, calendar: calendar)
-        if result.finished { throw ListInputError.allPassed }
-        return result.deadline
+        guard result.finished else { return result.deadline }
+        index = 0
+        round = 0
+        return try current.specification.deadline(from: now, calendar: calendar)
     }
 
     /// When the whole list ends if it starts at `now`, or nil when its last element never ends.
