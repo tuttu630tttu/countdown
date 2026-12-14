@@ -161,6 +161,8 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
     private var compactMenuItem: NSMenuItem?
     private var stopMenuItem: NSMenuItem?
     private let suggestions = AutomationSuggestions()
+    /// Height the window was stretched by so a wrapped (3-line) input fits; given back when the input closes.
+    private var inputGrowth: CGFloat = 0
 
     init(note: TimerNote, app: AppController) {
         self.id = note.id
@@ -216,6 +218,11 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
         inputField.placeholderString = "17:45 / 3m / hourly / 名前"
         inputField.font = .monospacedSystemFont(ofSize: 17, weight: .regular)
         inputField.bezelStyle = .roundedBezel
+        // Long input wraps (up to 3 visible lines, then scrolls inside); Enter still starts the timer.
+        inputField.usesSingleLineMode = false
+        inputField.cell?.wraps = true
+        inputField.cell?.isScrollable = false
+        inputField.lineBreakMode = .byWordWrapping
         inputField.delegate = self
         inputField.target = self
         inputField.action = #selector(beginTimer)
@@ -398,7 +405,8 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
             return
         }
         labelField.frame = NSRect(x: 16, y: 32, width: w - 32, height: 22)
-        inputField.frame = NSRect(x: 16, y: 65, width: w - 86, height: 28)
+        let inputHeight = inputField.isHidden ? 28 : Self.inputHeight(for: inputField, width: w - 86)
+        inputField.frame = NSRect(x: 16, y: 65, width: w - 86, height: inputHeight)
         start.frame = NSRect(x: w - 66, y: 65, width: 52, height: 28)
         value.frame = NSRect(x: 12, y: 56, width: w - 24, height: max(32, h - 128))
         let reference = NSFont.monospacedDigitSystemFont(ofSize: 36, weight: .medium)
@@ -410,6 +418,48 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
         pause.frame = NSRect(x: 48, y: h - 34, width: 30, height: 24)
         look.frame = NSRect(x: w - 42, y: h - 34, width: 30, height: 24)
         look.isHidden = false
+        if growthNeeded(inputHeight: inputHeight) != inputGrowth {
+            // Resizing the window inside a layout pass re-enters layout; do it right after.
+            DispatchQueue.main.async { [weak self] in self?.fitWindowToInput() }
+        }
+    }
+
+    /// Field height for its text: one line is the usual 28pt, at most 3 lines are shown.
+    static func inputHeight(for field: NSTextField, width: CGFloat, maxLines: Int = 3) -> CGFloat {
+        guard let cell = field.cell?.copy() as? NSCell, let font = field.font, width > 0 else { return 28 }
+        let bounds = NSRect(x: 0, y: 0, width: width, height: .greatestFiniteMagnitude)
+        cell.stringValue = "X"
+        let oneLine = cell.cellSize(forBounds: bounds).height
+        cell.stringValue = field.stringValue.isEmpty ? "X" : field.stringValue
+        let measured = cell.cellSize(forBounds: bounds).height
+        let lineHeight = ceil(NSLayoutManager().defaultLineHeight(for: font))
+        let lines = min(maxLines, 1 + max(0, Int(((measured - oneLine) / lineHeight).rounded())))
+        return 28 + CGFloat(lines - 1) * lineHeight
+    }
+
+    /// How much taller than its own size the window must be so the input doesn't run into the hint below it.
+    /// Two lines fit the default window; the third line stretches it.
+    private func growthNeeded(inputHeight: CGFloat) -> CGFloat {
+        guard app.note(id)?.isCompact != true, !inputField.isHidden, window?.inLiveResize != true else { return 0 }
+        let baseHeight = surface.bounds.height - inputGrowth
+        // input top (65) + input + gap (4) + hint and buttons below (70)
+        return max(0, 65 + inputHeight + 4 + 70 - baseHeight)
+    }
+
+    private func fitWindowToInput() {
+        guard let window, window.inLiveResize == false else { return }
+        let height = inputField.isHidden ? 28 : Self.inputHeight(for: inputField, width: surface.bounds.width - 86)
+        let wanted = growthNeeded(inputHeight: height)
+        let delta = wanted - inputGrowth
+        guard delta != 0 else { return }
+        inputGrowth = wanted
+        var frame = window.frame
+        frame.origin.y -= delta // keep the top edge where it is
+        frame.size.height += delta
+        if let bounds = window.screen?.visibleFrame, frame.minY < bounds.minY {
+            frame.origin.y = min(bounds.minY, bounds.maxY - frame.height)
+        }
+        window.setFrame(frame, display: true)
     }
 
     private func setIcon(_ button: NSButton, symbol: String, label: String) {
@@ -498,8 +548,16 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
         suggestions.hide()
         guard let window, let note = app.note(id) else { return }
         window.makeFirstResponder(nil)
-        let topLeft = NSPoint(x: window.frame.minX, y: window.frame.maxY)
         let compact = !note.isCompact
+        if compact, inputGrowth > 0 {
+            // Remember the window's own size, not the stretch for a long input.
+            var frame = window.frame
+            frame.origin.y += inputGrowth
+            frame.size.height -= inputGrowth
+            inputGrowth = 0
+            window.setFrame(frame, display: false)
+        }
+        let topLeft = NSPoint(x: window.frame.minX, y: window.frame.maxY)
         if compact { saveFrame() }
         app.modify(id) {
             if compact { $0.expandedFrame = $0.frame }
@@ -575,6 +633,7 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
         suggestions.hide()
         error = nil
         updatePreview(at: Date())
+        layoutContents()
     }
 
     func controlTextDidBeginEditing(_ notification: Notification) {
@@ -597,7 +656,7 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
             app.modify(id) { $0.label = String(field.stringValue.prefix(100)) }
             window?.title = field.stringValue.isEmpty ? "タイマー" : field.stringValue
             if let window { NSApp.changeWindowsItem(window, title: window.title, filename: false) }
-        } else { error = nil; updatePreview(at: Date()); reloadSuggestions() }
+        } else { error = nil; updatePreview(at: Date()); layoutContents(); reloadSuggestions() }
     }
 
     func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
@@ -610,6 +669,10 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
         if control === inputField, commandSelector == #selector(NSResponder.insertTab(_:)), !textView.hasMarkedText(),
            suggestions.isVisible || CommandInput.completion(for: inputField.stringValue) != nil {
             complete(in: textView)
+            return true
+        }
+        // Option-Return would put a line break into the command; the input stays one logical line.
+        if control === inputField, commandSelector == #selector(NSResponder.insertNewlineIgnoringFieldEditor(_:)) {
             return true
         }
         if control === labelField, !textView.hasMarkedText() {
@@ -637,6 +700,11 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
     func windowDidResignKey(_ notification: Notification) { suggestions.hide() }
     func windowDidMove(_ notification: Notification) { saveFrame(); reloadSuggestions() }
     func windowDidResize(_ notification: Notification) { saveFrame(); reloadSuggestions() }
+    func windowDidEndLiveResize(_ notification: Notification) {
+        // The size the user chose becomes the window's own size; stretch again only if the input still needs it.
+        inputGrowth = 0
+        fitWindowToInput()
+    }
 
     func saveFrame() {
         guard let frame = window?.frame, app.note(id) != nil else { return }
