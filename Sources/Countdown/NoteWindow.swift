@@ -281,9 +281,9 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
             NSApp.changeWindowsItem(window, title: title, filename: false)
         }
         let running = note.deadline != nil && !note.isFinished(at: now) || note.pausedRemaining != nil
-        // Automations rename the label per step; repeating timers keep the user's label editable.
-        labelField.isEditable = note.automation == nil || !running
-        if note.automation != nil { labelField.stringValue = note.label }
+        // Automations and labelled lists rename the label per step; repeating timers keep the user's label editable.
+        labelField.isEditable = !note.labelIsAutomatic || !running
+        if note.labelIsAutomatic { labelField.stringValue = note.label }
         stopMenuItem?.isHidden = !note.isRepeating || !running
         let compact = note.isCompact
         surface.rounded = compact
@@ -332,6 +332,7 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
         }
         else if let deadline = note.deadline {
             let progress = note.repeating.map { "\($0.title) · \($0.progress)\n" }
+                ?? note.list.map { "リスト · \($0.progress)\n" }
                 ?? note.automation.map { "\($0.definition.name) · \($0.currentIndex + 1)/\($0.deadlines.count)\n" } ?? ""
             hint.stringValue = progress + app.deadlineDescription(deadline) + " に終了"
         } else { hint.stringValue = "" }
@@ -349,7 +350,7 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
         let raw = inputField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         do {
             if raw.isEmpty, app.state.previous == nil {
-                hint.stringValue = prefix + "17:45・3m・every 30m・hourly・オートメーション名 · Enterで開始"
+                hint.stringValue = prefix + "17:45・3m・every 30m・25m; 5m・オートメーション名 · Enterで開始"
                 return
             }
             switch try TimerRequest.resolve(raw, previous: app.state.previous, library: app.automations) {
@@ -365,6 +366,14 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
                     hint.stringValue = prefix + "\(definition.name) · \(run.currentIndex + 1)/\(run.deadlines.count) \(label)\n"
                         + app.deadlineDescription(run.deadlines[run.currentIndex]) + " に終了 · Enterで開始"
                 }
+            case .list(let request):
+                var run = ListRun(request)
+                let first = try run.start(at: now)
+                let label = run.current.label.isEmpty ? run.current.object : run.current.label
+                let end = try ListRun(request).lastDeadline(from: now).map { " · " + app.deadlineDescription($0) + " に終了" } ?? ""
+                hint.stringValue = prefix + (raw.isEmpty ? "Enterで \(request.input)\n" : "")
+                    + "リスト · \(run.progress) \(label) · " + app.deadlineDescription(first) + " まで" + end
+                    + (raw.isEmpty ? "" : " · Enterで開始")
             case .repeating(let request):
                 let run = RepeatRun(object: request.object, specification: request.specification, limit: request.limit)
                 let end = try run.lastBoundary(from: now)
@@ -543,7 +552,7 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
         _ = add("時間を設定…", #selector(contextEdit(_:)))
         _ = add("ラベルを編集…", #selector(contextLabel(_:)))
         _ = add("外観…", #selector(contextAppearance(_:)))
-        stopMenuItem = add("繰り返しタイマーを中止", #selector(contextStop(_:)))
+        stopMenuItem = add("繰り返し・リストを中止", #selector(contextStop(_:)))
         let close = NSMenuItem(title: "閉じる", action: #selector(contextClose(_:)), keyEquivalent: "")
         close.target = self
         menu.addItem(.separator())

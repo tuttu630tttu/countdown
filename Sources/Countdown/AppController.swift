@@ -180,6 +180,13 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation
             state.sequence = order
             saveSoon()
             refresh()
+        case .list(let listRequest):
+            guard let index = state.open.firstIndex(where: { $0.id == id }) else { return }
+            let order = state.sequence + 1
+            try state.open[index].start(list: listRequest, now: Date(), order: order)
+            state.sequence = order
+            saveSoon()
+            refresh()
         case .automation(let definition):
             guard let index = state.open.firstIndex(where: { $0.id == id }) else { return }
             let order = state.sequence + 1
@@ -227,7 +234,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation
             if old.completionHandled != state.open[index].completionHandled
                 || old.deadline != state.open[index].deadline
                 || old.automation?.currentIndex != state.open[index].automation?.currentIndex
-                || old.repeating != state.open[index].repeating { changed = true }
+                || old.repeating != state.open[index].repeating
+                || old.list != state.open[index].list { changed = true }
         }
         for (note, final) in completed { finish(note, final: final) }
         refresh(at: now)
@@ -487,7 +495,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation
         add(timer, "終了日時を指定…", #selector(detailsActive(_:)), target: self)
         add(timer, "ラベルを編集…", #selector(labelActive(_:)), target: self)
         add(timer, "一時停止", #selector(pauseActive(_:)), target: self)
-        add(timer, "繰り返しタイマーを中止", #selector(stopAutomationActive(_:)), target: self)
+        add(timer, "繰り返し・リストを中止", #selector(stopAutomationActive(_:)), target: self)
         let view = section("表示")
         add(view, "操作UIを隠す", #selector(controlsActive(_:)), "u", target: self, shift: true)
         add(view, "最前面に表示", #selector(floatActive(_:)), target: self)
