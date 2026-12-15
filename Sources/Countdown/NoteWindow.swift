@@ -142,13 +142,23 @@ private final class NoteLabelField: NSTextField {
     }
 }
 
+/// The rounded-bezel field draws its focus ring as a one-line capsule in its vertical middle, which lands between
+/// the lines once a long command wraps. Ring the whole field instead; for one line it is the same shape.
+final class InputField: NSTextField {
+    override var focusRingMaskBounds: NSRect { bounds }
+    override func drawFocusRingMask() {
+        let radius = min(6, bounds.height / 2)
+        NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius).fill()
+    }
+}
+
 final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFieldDelegate {
     let id: UUID
     unowned let app: AppController
     let surface = NoteView()
     private let labelField = NoteLabelField()
     let compactLabel = CountdownLabel(labelWithString: "")
-    let inputField = NSTextField()
+    let inputField = InputField()
     let value = CountdownLabel(labelWithString: "")
     let hint = NSTextField(wrappingLabelWithString: "")
     let start = NSButton(title: "開始", target: nil, action: nil)
@@ -411,7 +421,9 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
         // stretches right after (see growthNeeded) and the next layout shows more. Past either limit the input scrolls.
         let room = app.state.preferences.effectiveLongInputStyle == .overlay ? h - 65 - 8 : h - 65 - 4 - 70
         let inputHeight = max(28, min(neededHeight, room))
+        let oldInputFrame = inputField.frame
         inputField.frame = NSRect(x: 16, y: 65, width: w - 86, height: inputHeight)
+        if inputField.frame != oldInputFrame { inputField.noteFocusRingMaskChanged() }
         if let editor = inputField.currentEditor() as? NSTextView, let clip = editor.superview as? NSClipView {
             // While typing, AppKit keeps the text's clip view at its old height and only re-centres it when the field
             // grows, so a long command still showed one or two lines. Stretch it over the whole field, below the bezel.
