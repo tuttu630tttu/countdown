@@ -142,13 +142,58 @@ private final class NoteLabelField: NSTextField {
     }
 }
 
-/// The rounded-bezel field draws its focus ring as a one-line capsule in its vertical middle, which lands between
-/// the lines once a long command wraps. Ring the whole field instead; for one line it is the same shape.
+/// Insets the text like the rounded bezel did, since the input draws its own box.
+final class InputFieldCell: NSTextFieldCell {
+    override func drawingRect(forBounds rect: NSRect) -> NSRect { textRect(rect) }
+    override func titleRect(forBounds rect: NSRect) -> NSRect { textRect(rect) }
+    // Typing starts in the same place as the drawn text, not over the whole box.
+    override func select(withFrame rect: NSRect, in controlView: NSView, editor textObj: NSText, delegate: Any?,
+                         start selStart: Int, length selLength: Int) {
+        super.select(withFrame: textRect(rect), in: controlView, editor: textObj, delegate: delegate,
+                     start: selStart, length: selLength)
+    }
+    override func edit(withFrame rect: NSRect, in controlView: NSView, editor textObj: NSText, delegate: Any?,
+                       event: NSEvent?) {
+        super.edit(withFrame: textRect(rect), in: controlView, editor: textObj, delegate: delegate, event: event)
+    }
+    private func textRect(_ rect: NSRect) -> NSRect {
+        rect.insetBy(dx: InputField.textInset.width, dy: InputField.textInset.height)
+    }
+}
+
+/// The input draws its own white box and focus ring with one fixed corner radius. The rounded bezel stretched its
+/// corners into a capsule as a long command wrapped, and drew its focus ring as a one-line capsule in the middle.
 final class InputField: NSTextField {
+    static let cornerRadius: CGFloat = 6
+    static let textInset = NSSize(width: 9, height: 4)
+    override class var cellClass: AnyClass? { get { InputFieldCell.self } set {} }
+
+    private var box: NSBezierPath {
+        let rect = bounds.insetBy(dx: 0.5, dy: 0.5)
+        return NSBezierPath(roundedRect: rect, xRadius: Self.cornerRadius, yRadius: Self.cornerRadius)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        NSColor.textBackgroundColor.setFill()
+        box.fill()
+        NSColor.separatorColor.setStroke()
+        box.stroke()
+        super.draw(dirtyRect)
+    }
+
+    /// While typing, AppKit keeps the text's clip view at its old height and only re-centres it when the field grows,
+    /// so a long command showed one or two lines. Keep it filling the box, inside the text inset.
+    func fitEditor() {
+        guard let editor = currentEditor() as? NSTextView, let clip = editor.superview as? NSClipView else { return }
+        let wanted = bounds.insetBy(dx: Self.textInset.width, dy: Self.textInset.height)
+        guard clip.frame != wanted else { return }
+        clip.frame = wanted
+        editor.scrollRangeToVisible(editor.selectedRange())
+    }
+
     override var focusRingMaskBounds: NSRect { bounds }
     override func drawFocusRingMask() {
-        let radius = min(6, bounds.height / 2)
-        NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius).fill()
+        NSBezierPath(roundedRect: bounds, xRadius: Self.cornerRadius, yRadius: Self.cornerRadius).fill()
     }
 }
 
@@ -227,7 +272,9 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
         labelField.didFocus = { [weak self] in self?.beginLabelEditing() }
         inputField.placeholderString = "17:45 / 3m / hourly / 名前"
         inputField.font = .monospacedSystemFont(ofSize: 17, weight: .regular)
-        inputField.bezelStyle = .roundedBezel
+        inputField.isBezeled = false
+        inputField.isBordered = false
+        inputField.drawsBackground = false
         // Long input wraps (up to 3 visible lines, then scrolls inside); Enter still starts the timer.
         inputField.usesSingleLineMode = false
         inputField.cell?.wraps = true
@@ -424,16 +471,7 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
         let oldInputFrame = inputField.frame
         inputField.frame = NSRect(x: 16, y: 65, width: w - 86, height: inputHeight)
         if inputField.frame != oldInputFrame { inputField.noteFocusRingMaskChanged() }
-        if let editor = inputField.currentEditor() as? NSTextView, let clip = editor.superview as? NSClipView {
-            // While typing, AppKit keeps the text's clip view at its old height and only re-centres it when the field
-            // grows, so a long command still showed one or two lines. Stretch it over the whole field, below the bezel.
-            let inset = (28 - Self.lineHeight(for: inputField)) / 2
-            let wanted = NSRect(x: clip.frame.minX, y: inset, width: clip.frame.width, height: max(1, inputHeight - 2 * inset))
-            if clip.frame != wanted {
-                clip.frame = wanted
-                editor.scrollRangeToVisible(editor.selectedRange())
-            }
-        }
+        inputField.fitEditor()
         start.frame = NSRect(x: w - 66, y: 65, width: 52, height: 28)
         value.frame = NSRect(x: 12, y: 56, width: w - 24, height: max(32, h - 128))
         let reference = NSFont.monospacedDigitSystemFont(ofSize: 36, weight: .medium)
