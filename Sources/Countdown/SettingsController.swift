@@ -91,6 +91,11 @@ final class SettingsController: NSWindowController {
             fileStatus.font = .systemFont(ofSize: 11)
             fileStatus.preferredMaxLayoutWidth = 322
             stack.addArrangedSubview(fileStatus)
+            // The window takes the height of its contents, so a long path in the last line still fits.
+            NSLayoutConstraint.activate([
+                window.contentView!.widthAnchor.constraint(equalToConstant: 370),
+                stack.bottomAnchor.constraint(equalTo: window.contentView!.bottomAnchor, constant: -24)
+            ])
         }
         for control in [colors, opacity, floating, displayMode, doubleClickAction, longInput, pause, sound, notifications, confetti] as [NSControl] {
             control.target = self
