@@ -8,6 +8,12 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation
     private var settings: SettingsController?
     private var appearanceWindows: [UUID: SettingsController] = [:]
     private var automationWindow: AutomationSettingsController?
+    private var keyboardWindow: KeyboardShortcutsController?
+    private(set) var keybindings = Keybindings()
+    private(set) var keybindingError: String?
+    private var keybindingData: Data?
+    private var lastKeybindingProblemShown: String?
+    let keybindingStore: KeybindingStore
     private(set) var automations = AutomationLibrary()
     private(set) var automationData: Data?
     private(set) var automationError: String?
@@ -27,11 +33,12 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation
         let directory = dataDirectory ?? support.appendingPathComponent("Countdown")
         store = StateStore(url: directory.appendingPathComponent("state.json"))
         automationStore = AutomationStore(url: directory.appendingPathComponent("automations.json"))
+        keybindingStore = KeybindingStore(url: directory.appendingPathComponent("keybindings.json"))
         super.init()
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        makeMenus()
+        reloadKeybindings(force: true)
         UNUserNotificationCenter.current().delegate = self
         do { state = try store.load(); canSave = true }
         catch {
@@ -74,6 +81,54 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation
 
     func applicationDidBecomeActive(_ notification: Notification) {
         if canSave { reloadAutomations() }
+        reloadKeybindings()
+    }
+
+    /// Reads keybindings.json again when it changed, e.g. after editing it in another app. A broken file keeps the
+    /// keys from before and says why.
+    func reloadKeybindings(force: Bool = false) {
+        do {
+            let data = try keybindingStore.data()
+            if !force, data == keybindingData { return }
+            keybindingData = data
+            keybindings = try data.map { try Keybindings.decode($0) } ?? Keybindings()
+            keybindingError = nil
+        } catch { keybindingError = error.localizedDescription }
+        makeMenus()
+        keyboardWindow?.reload()
+        let problem = keybindingError.map { "keybindings.json を読み込めませんでした。\n\($0)\n\n前のショートカットのまま動きます。\n\(keybindingStore.url.path)" }
+            ?? conflictMessage(keybindings)
+        if let problem, problem != lastKeybindingProblemShown, keyboardWindow?.window?.isVisible != true, canSave || force {
+            lastKeybindingProblemShown = problem
+            showError(problem)
+        } else if problem == nil { lastKeybindingProblemShown = nil }
+    }
+
+    /// Several commands on one key: only one of them runs, so say which keys clash.
+    func conflictMessage(_ bindings: Keybindings) -> String? {
+        let conflicts = bindings.conflicts
+        guard !conflicts.isEmpty else { return nil }
+        let lines = conflicts.map { conflict in
+            conflict.chord.symbol + "：" + conflict.commands.compactMap { KeyCommand.named($0)?.title }.map { "「\($0)」" }.joined(separator: "と")
+        }
+        return "同じキーが複数の操作に割り当てられています。\n" + lines.joined(separator: "\n")
+            + "\n\n「キーボードショートカット…」で直せます。"
+    }
+
+    func saveKeybindings(_ bindings: Keybindings) throws {
+        keybindingData = try keybindingStore.save(bindings)
+        keybindings = bindings
+        keybindingError = nil
+        lastKeybindingProblemShown = conflictMessage(bindings)
+        makeMenus()
+    }
+
+    @objc func showKeyboardShortcuts(_ sender: Any?) {
+        reloadKeybindings()
+        if keyboardWindow == nil { keyboardWindow = KeyboardShortcutsController(app: self) }
+        keyboardWindow?.reload()
+        keyboardWindow?.showWindow(nil)
+        keyboardWindow?.window?.makeKeyAndOrderFront(nil)
     }
 
     func reloadAutomations() {
@@ -399,21 +454,39 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation
         if let note = note(active.id) { active.applyAppearance(note.appearance) }
     }
     @objc private func resizeActive(_ sender: NSMenuItem) {
-        guard let active, let window = active.window else { return }
+        guard let active else { return }
         let compact = note(active.id)?.isCompact == true
         let size: NSSize = sender.tag == 0 ? (compact ? NSSize(width: 120, height: 60) : NSSize(width: 220, height: 164))
             : sender.tag == 1 ? NSSize(width: 320, height: 220) : NSSize(width: 480, height: 300)
-        let top = window.frame.maxY
-        window.setContentSize(size)
-        window.setFrameTopLeftPoint(NSPoint(x: window.frame.minX, y: top))
+        // The three sizes are for 100% text and grow with it.
+        let scale = active.textScale
+        active.setContentSize(NSSize(width: size.width * scale, height: size.height * scale))
     }
+    @objc private func zoomIn(_ sender: Any?) { active?.zoom(.all, 1) }
+    @objc private func zoomOut(_ sender: Any?) { active?.zoom(.all, -1) }
+    @objc private func zoomReset(_ sender: Any?) { active?.zoom(.all, 0) }
+    @objc private func growWindow(_ sender: Any?) { active?.zoom(.window, 1) }
+    @objc private func shrinkWindow(_ sender: Any?) { active?.zoom(.window, -1) }
+    @objc private func growText(_ sender: Any?) { active?.zoom(.text, 1) }
+    @objc private func shrinkText(_ sender: Any?) { active?.zoom(.text, -1) }
 
     @objc private func showHelp(_ sender: Any?) {
         let alert = NSAlert()
         alert.messageText = "時間の付箋を置く"
-        alert.informativeText = "17:45 / 1745 / 17 / 9:5:3 → 次に来るその時刻\n3m / 1h30m / 90s → 今からその長さ\n:00 / :30 → 次に来るその分\nevery 30m / every 12:00 → 終わるたびに繰り返す（-c 3 で3回）\nhourly → 毎時ちょうど（every :00 と同じ）\n保存したオートメーション名 → 区間を順番に実行\n名前の候補は↑↓とEnterで選択\n⌘, の「オートメーションを作成・管理…」で編集\n\n空欄でEnter → 前回の指定を再利用\nラベル欄でTab → 時間入力へ切り替え\nラベル欄でEnter → 未開始・終了後は時間入力／実行中は編集終了\n数字をダブルクリック → 時間を変更\nカレンダーボタン → 終了日時を指定\nスライダーボタン → この窓の外観\n\n⌘N 新規　⌘W 閉じる　⇧⌘T 復元\n⇧⌘U 操作UIの表示切り替え\n⌘M 最小化　⌘H アプリを隠す\n⌘, 設定　⌘Q 保存して終了\n\n設定で表示を分・時:分:秒・自動から選べます。\n小窓でもラベルがあれば表示します。\n小窓のダブルクリック動作は設定で選べます。\n最小化やスリープでも時間は進みます。\n\n閉じた窓は直近30件まで復元できます。\n閉じた窓は通知せず、復元時に元の締切から表示します。"
+        alert.informativeText = "17:45 / 1745 / 17 / 9:5:3 → 次に来るその時刻\n3m / 1h30m / 90s → 今からその長さ\n:00 / :30 → 次に来るその分\nevery 30m / every 12:00 → 終わるたびに繰り返す（-c 3 で3回）\nhourly → 毎時ちょうど（every :00 と同じ）\n保存したオートメーション名 → 区間を順番に実行\n名前の候補は↑↓とEnterで選択\n⌘, の「オートメーションを作成・管理…」で編集\n\n空欄でEnter → 前回の指定を再利用\nラベル欄でTab → 時間入力へ切り替え\nラベル欄でEnter → 未開始・終了後は時間入力／実行中は編集終了\n数字をダブルクリック → 時間を変更\nカレンダーボタン → 終了日時を指定\nスライダーボタン → この窓の外観\n\n\(shortcutHelp)\n\n設定で表示を分・時:分:秒・自動から選べます。\n小窓でもラベルがあれば表示します。\n小窓のダブルクリック動作は設定で選べます。\n最小化やスリープでも時間は進みます。\n\n閉じた窓は直近30件まで復元できます。\n閉じた窓は通知せず、復元時に元の締切から表示します。"
         alert.addButton(withTitle: "OK")
         alert.runModal()
+    }
+
+    private var shortcutHelp: String {
+        func key(_ id: String) -> String { keybindings.keys(for: id).first?.symbol ?? "なし" }
+        return "\(key("timer.new")) 新規　\(key("window.close")) 閉じる　\(key("timer.restore")) 復元\n"
+            + "\(key("view.toggleControls")) 操作UIの表示切り替え\n"
+            + "\(key("zoom.in")) / \(key("zoom.out")) 拡大・縮小（窓と文字）　\(key("zoom.reset")) 元のサイズ\n"
+            + "\(key("window.grow")) / \(key("window.shrink")) 窓だけ　\(key("text.grow")) / \(key("text.shrink")) 文字だけ\n"
+            + "\(key("window.minimize")) 最小化　\(key("app.hide")) アプリを隠す\n"
+            + "\(key("app.settings")) 設定　\(key("app.quit")) 保存して終了\n"
+            + "キーは「キーボードショートカット…」で変更できます。"
     }
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
@@ -425,7 +498,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation
             guard NSApp.modalWindow == nil, let window = commandWindow, window.styleMask.contains(.miniaturizable) else { return false }
             return window.attachedSheet == nil && !window.isSheet
         case #selector(restoreTimer(_:)): return !state.closed.isEmpty
-        case #selector(editActive(_:)), #selector(detailsActive(_:)), #selector(appearanceActive(_:)), #selector(labelActive(_:)), #selector(resizeActive(_:)):
+        case #selector(editActive(_:)), #selector(detailsActive(_:)), #selector(appearanceActive(_:)), #selector(labelActive(_:)), #selector(resizeActive(_:)),
+             #selector(zoomIn(_:)), #selector(zoomOut(_:)), #selector(zoomReset(_:)), #selector(growWindow(_:)), #selector(shrinkWindow(_:)),
+             #selector(growText(_:)), #selector(shrinkText(_:)):
             return active != nil
         case #selector(floatActive(_:)):
             item.state = active.flatMap { note($0.id)?.appearance.floating } == true ? .on : .off
@@ -443,9 +518,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation
         }
     }
 
+    /// Builds the menu bar with the keys from keybindings.json. Built again whenever the keys change.
     private func makeMenus() {
         let main = NSMenu()
-        NSApp.mainMenu = main
         func section(_ title: String) -> NSMenu {
             let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
             let menu = NSMenu(title: title)
@@ -453,54 +528,138 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation
             main.addItem(item)
             return menu
         }
-        @discardableResult func add(_ menu: NSMenu, _ title: String, _ action: Selector, _ key: String = "", target: AnyObject? = nil, shift: Bool = false) -> NSMenuItem {
-            let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
+        @discardableResult func add(_ menu: NSMenu, _ id: String, _ action: Selector, target: AnyObject? = nil, title: String? = nil) -> NSMenuItem {
+            let keys = KeyCommand.named(id) == nil ? [] : keybindings.keys(for: id)
+            let item = NSMenuItem(title: title ?? KeyCommand.named(id)?.title ?? id, action: action, keyEquivalent: "")
             item.target = target
-            item.keyEquivalentModifierMask = shift ? [.command, .shift] : .command
+            if let first = keys.first { first.apply(to: item) }
             menu.addItem(item)
+            // Other keys for the same command (⌘= and ⌘; for ⌘+) are hidden items that still answer their key.
+            for chord in keys.dropFirst() {
+                let alternate = NSMenuItem(title: item.title, action: action, keyEquivalent: "")
+                alternate.target = target
+                chord.apply(to: alternate)
+                alternate.isHidden = true
+                // Newer macOS ignores the key of a hidden item unless told otherwise; older ones always answer it.
+                if alternate.responds(to: NSSelectorFromString("setAllowsKeyEquivalentWhenHidden:")) {
+                    alternate.setValue(true, forKey: "allowsKeyEquivalentWhenHidden")
+                }
+                menu.addItem(alternate)
+            }
             return item
         }
         let app = section("Countdown")
-        add(app, "Countdownについて", #selector(NSApplication.orderFrontStandardAboutPanel(_:)), target: NSApp)
+        add(app, "", #selector(NSApplication.orderFrontStandardAboutPanel(_:)), target: NSApp, title: "Countdownについて")
         app.addItem(.separator())
-        add(app, "設定…", #selector(showSettings(_:)), ",", target: self)
-        add(app, "オートメーション…", #selector(showAutomations(_:)), target: self)
+        add(app, "app.settings", #selector(showSettings(_:)), target: self)
+        add(app, "app.keyboardShortcuts", #selector(showKeyboardShortcuts(_:)), target: self)
+        add(app, "app.automations", #selector(showAutomations(_:)), target: self)
         app.addItem(.separator())
-        add(app, "Countdownを隠す", #selector(NSApplication.hide(_:)), "h", target: NSApp)
-        add(app, "すべてを表示", #selector(NSApplication.unhideAllApplications(_:)), target: NSApp)
+        add(app, "app.hide", #selector(NSApplication.hide(_:)), target: NSApp)
+        add(app, "", #selector(NSApplication.unhideAllApplications(_:)), target: NSApp, title: "すべてを表示")
         app.addItem(.separator())
-        add(app, "Countdownを終了", #selector(NSApplication.terminate(_:)), "q", target: NSApp)
+        add(app, "app.quit", #selector(NSApplication.terminate(_:)), target: NSApp)
         let file = section("ファイル")
-        add(file, "新規タイマー", #selector(newTimer(_:)), "n", target: self)
-        add(file, "ウィンドウを閉じる", #selector(closeKeyWindow(_:)), "w", target: self)
-        add(file, "最後に閉じたタイマーを復元", #selector(restoreTimer(_:)), "t", target: self, shift: true)
+        add(file, "timer.new", #selector(newTimer(_:)), target: self)
+        add(file, "window.close", #selector(closeKeyWindow(_:)), target: self)
+        add(file, "timer.restore", #selector(restoreTimer(_:)), target: self)
         let edit = section("編集")
-        add(edit, "取り消す", Selector(("undo:")), "z")
-        add(edit, "やり直す", Selector(("redo:")), "z", shift: true)
+        add(edit, "edit.undo", Selector(("undo:")))
+        add(edit, "edit.redo", Selector(("redo:")))
         edit.addItem(.separator())
-        add(edit, "カット", #selector(NSText.cut(_:)), "x")
-        add(edit, "コピー", #selector(NSText.copy(_:)), "c")
-        add(edit, "ペースト", #selector(NSText.paste(_:)), "v")
-        add(edit, "すべてを選択", #selector(NSText.selectAll(_:)), "a")
+        add(edit, "edit.cut", #selector(NSText.cut(_:)))
+        add(edit, "edit.copy", #selector(NSText.copy(_:)))
+        add(edit, "edit.paste", #selector(NSText.paste(_:)))
+        add(edit, "edit.selectAll", #selector(NSText.selectAll(_:)))
         let timer = section("タイマー")
-        add(timer, "時間を設定…", #selector(editActive(_:)), target: self)
-        add(timer, "終了日時を指定…", #selector(detailsActive(_:)), target: self)
-        add(timer, "ラベルを編集…", #selector(labelActive(_:)), target: self)
-        add(timer, "一時停止", #selector(pauseActive(_:)), target: self)
-        add(timer, "繰り返しタイマーを中止", #selector(stopAutomationActive(_:)), target: self)
+        add(timer, "timer.edit", #selector(editActive(_:)), target: self)
+        add(timer, "timer.endDate", #selector(detailsActive(_:)), target: self)
+        add(timer, "timer.label", #selector(labelActive(_:)), target: self)
+        add(timer, "timer.pause", #selector(pauseActive(_:)), target: self, title: "一時停止")
+        add(timer, "timer.stopRepeating", #selector(stopAutomationActive(_:)), target: self)
         let view = section("表示")
-        add(view, "操作UIを隠す", #selector(controlsActive(_:)), "u", target: self, shift: true)
-        add(view, "最前面に表示", #selector(floatActive(_:)), target: self)
-        add(view, "このタイマーの外観…", #selector(appearanceActive(_:)), target: self)
-        for (index, title) in ["小さく", "標準サイズ", "大きく"].enumerated() {
-            add(view, title, #selector(resizeActive(_:)), target: self).tag = index
+        add(view, "view.toggleControls", #selector(controlsActive(_:)), target: self, title: "操作UIを隠す")
+        add(view, "view.float", #selector(floatActive(_:)), target: self)
+        add(view, "view.appearance", #selector(appearanceActive(_:)), target: self)
+        view.addItem(.separator())
+        add(view, "zoom.in", #selector(zoomIn(_:)), target: self)
+        add(view, "zoom.out", #selector(zoomOut(_:)), target: self)
+        add(view, "zoom.reset", #selector(zoomReset(_:)), target: self)
+        add(view, "window.grow", #selector(growWindow(_:)), target: self)
+        add(view, "window.shrink", #selector(shrinkWindow(_:)), target: self)
+        add(view, "text.grow", #selector(growText(_:)), target: self)
+        add(view, "text.shrink", #selector(shrinkText(_:)), target: self)
+        view.addItem(.separator())
+        for (index, id) in ["view.small", "view.standard", "view.large"].enumerated() {
+            add(view, id, #selector(resizeActive(_:)), target: self).tag = index
         }
         let windows = section("ウィンドウ")
-        add(windows, "最小化", #selector(miniaturizeActive(_:)), "m", target: self)
-        add(windows, "すべてを手前に移動", #selector(NSApplication.arrangeInFront(_:)), target: NSApp)
-        NSApp.windowsMenu = windows
+        add(windows, "window.minimize", #selector(miniaturizeActive(_:)), target: self)
+        add(windows, "window.bringAllToFront", #selector(NSApplication.arrangeInFront(_:)), target: NSApp)
         let help = section("ヘルプ")
-        add(help, "使い方", #selector(showHelp(_:)), target: self)
+        add(help, "help.usage", #selector(showHelp(_:)), target: self)
+        NSApp.mainMenu = main
+        NSApp.windowsMenu = windows
         NSApp.helpMenu = help
+    }
+}
+
+extension KeyChord {
+    /// The key as a menu item's key equivalent.
+    var keyEquivalent: String {
+        func function(_ value: Int) -> String { String(Character(UnicodeScalar(UInt32(value))!)) }
+        switch key {
+        case "space": return " "
+        case "tab": return "\t"
+        case "return": return "\r"
+        case "escape": return "\u{1b}"
+        case "delete": return "\u{8}"
+        case "up": return function(NSUpArrowFunctionKey)
+        case "down": return function(NSDownArrowFunctionKey)
+        case "left": return function(NSLeftArrowFunctionKey)
+        case "right": return function(NSRightArrowFunctionKey)
+        default:
+            if key.count > 1, key.hasPrefix("f"), let number = Int(key.dropFirst()) { return function(NSF1FunctionKey + number - 1) }
+            return key
+        }
+    }
+
+    var modifierMask: NSEvent.ModifierFlags {
+        var mask: NSEvent.ModifierFlags = []
+        if command { mask.insert(.command) }
+        if control { mask.insert(.control) }
+        if option { mask.insert(.option) }
+        if shift { mask.insert(.shift) }
+        return mask
+    }
+
+    func apply(to item: NSMenuItem) {
+        item.keyEquivalent = keyEquivalent
+        item.keyEquivalentModifierMask = modifierMask
+        // Keep ⌘; and ⌘= as written; macOS would otherwise move them around for other keyboard layouts.
+        if #available(macOS 12.0, *) { item.allowsAutomaticKeyEquivalentLocalization = false }
+    }
+
+    /// The key pressed in a key-down event, or nil for a key that can't be a shortcut.
+    init?(event: NSEvent) {
+        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        guard let characters = event.charactersIgnoringModifiers, let scalar = characters.unicodeScalars.first else { return nil }
+        let named: [Int: String] = [
+            NSUpArrowFunctionKey: "up", NSDownArrowFunctionKey: "down",
+            NSLeftArrowFunctionKey: "left", NSRightArrowFunctionKey: "right"
+        ]
+        let value = Int(scalar.value)
+        let key: String
+        if let name = named[value] { key = name }
+        else if value >= NSF1FunctionKey, value < NSF1FunctionKey + 12 { key = "f\(value - NSF1FunctionKey + 1)" }
+        else if characters == " " { key = "space" }
+        else if characters == "\t" { key = "tab" }
+        else if characters == "\r" { key = "return" }
+        else if characters == "\u{1b}" { key = "escape" }
+        else if characters == "\u{7f}" || characters == "\u{8}" { key = "delete" }
+        else if characters.count == 1, value >= 0x20, value < 0xF700 { key = characters.lowercased() }
+        else { return nil }
+        self.init(key: key, command: flags.contains(.command), control: flags.contains(.control),
+                  option: flags.contains(.option), shift: flags.contains(.shift))
     }
 }

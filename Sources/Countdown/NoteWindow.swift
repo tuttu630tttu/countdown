@@ -235,8 +235,6 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
         window.backgroundColor = .clear
         window.alphaValue = 1
         window.isMovableByWindowBackground = !note.isCompact
-        window.contentMinSize = note.isCompact ? NSSize(width: 120, height: 60) : NSSize(width: 220, height: 164)
-        window.contentMaxSize = NSSize(width: 900, height: 600)
         window.contentView = surface
         window.compactDoubleClick = { [weak self] location in
             guard let self else { return }
@@ -319,6 +317,7 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
             } else { positionNewWindow() }
         } else { positionNewWindow() }
         applyAppearance(note.appearance)
+        applyTextScale()
         update(at: Date())
         if let editor = window.fieldEditor(true, for: inputField) as? NSTextView { editor.allowsUndo = true }
     }
@@ -330,6 +329,100 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
         let step = CGFloat(app.controllers.count % 8) * 28
         let bounds = screen.visibleFrame
         window.setFrameTopLeftPoint(NSPoint(x: bounds.maxX - window.frame.width - 24 - step, y: bounds.maxY - 24 - step))
+    }
+
+    /// Text size of this window: 1 is 100%.
+    var textScale: CGFloat { CGFloat(app.note(id)?.effectiveTextScale ?? 1) }
+
+    static func minimumContentSize(compact: Bool, scale: CGFloat) -> NSSize {
+        let base = compact ? NSSize(width: 120, height: 60) : NSSize(width: 220, height: 164)
+        return NSSize(width: ceil(base.width * scale), height: ceil(base.height * scale))
+    }
+
+    /// Fonts and the smallest window follow the text size; the layout reads `textScale` itself.
+    func applyTextScale() {
+        guard let window else { return }
+        let s = textScale
+        compactLabel.font = .systemFont(ofSize: 11 * s, weight: .medium)
+        labelField.font = .systemFont(ofSize: 13 * s, weight: .medium)
+        inputField.font = .monospacedSystemFont(ofSize: 17 * s, weight: .regular)
+        hint.font = .systemFont(ofSize: 11 * s)
+        let size: NSControl.ControlSize = s < 0.85 ? .mini : s < 1.15 ? .small : s < 1.6 ? .regular : .large
+        for button in [start, details, look, pause] {
+            button.controlSize = size
+            button.font = .systemFont(ofSize: 11 * s)
+            button.image = button.image.map { image in
+                image.withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 11 * s, weight: .regular)) ?? image
+            }
+        }
+        window.contentMinSize = Self.minimumContentSize(compact: app.note(id)?.isCompact == true, scale: s)
+        window.contentMaxSize = NSSize(width: 900 * max(1, s), height: 600 * max(1, s))
+        surface.needsLayout = true
+    }
+
+    enum ZoomKind { case all, window, text }
+
+    /// ⌘+ / ⌘− change window and text together, ⌥⌘ the window only, ⌃⌘ the text only. `direction` 0 is ⌘0.
+    func zoom(_ kind: ZoomKind, _ direction: Int) {
+        guard let window, app.note(id) != nil else { return }
+        let old = app.note(id)?.effectiveTextScale ?? 1
+        switch kind {
+        case .window:
+            resizeContent(by: direction > 0 ? 1.1 : 1 / 1.1)
+        case .text, .all:
+            let new = direction == 0 ? 1 : Zoom.step(old, by: direction)
+            guard new != old else {
+                if direction != 0 { NSSound.beep() } // already at 50% or 300%
+                return
+            }
+            app.modify(id) { $0.textScale = new == 1 ? nil : new }
+            applyTextScale()
+            if kind == .all { resizeContent(by: CGFloat(new / old)) }
+            else {
+                // The window grows if the bigger text no longer fits its smallest size.
+                let content = window.contentRect(forFrameRect: window.frame).size
+                let minimum = window.contentMinSize
+                if content.width < minimum.width || content.height < minimum.height {
+                    setContentSize(NSSize(width: max(content.width, minimum.width), height: max(content.height, minimum.height)))
+                }
+            }
+            update(at: Date())
+        }
+    }
+
+    private func resizeContent(by factor: CGFloat) {
+        guard let window else { return }
+        let content = window.contentRect(forFrameRect: window.frame).size
+        // Scale the window's own size, not the stretch for a long input.
+        let base = NSSize(width: content.width, height: content.height - inputGrowth)
+        setContentSize(NSSize(width: (base.width * factor).rounded(), height: (base.height * factor).rounded()))
+    }
+
+    /// Resizes with the top-left corner fixed, between the window's limits and inside the screen.
+    func setContentSize(_ wanted: NSSize) {
+        guard let window else { return }
+        var size = wanted
+        size.width = max(window.contentMinSize.width, min(window.contentMaxSize.width, size.width))
+        size.height = max(window.contentMinSize.height, min(window.contentMaxSize.height, size.height))
+        let compact = app.note(id)?.isCompact == true
+        if let screen = window.screen ?? NSScreen.main {
+            let room = window.contentRect(forFrameRect: compact ? screen.frame : screen.visibleFrame).size
+            size.width = min(size.width, room.width)
+            size.height = min(size.height, room.height)
+        }
+        inputGrowth = 0
+        let top = window.frame.maxY
+        window.setContentSize(size)
+        window.setFrameTopLeftPoint(NSPoint(x: window.frame.minX, y: top))
+        if let screen = window.screen {
+            var frame = window.constrainFrameRect(window.frame, to: screen)
+            let bounds = compact ? screen.frame : screen.visibleFrame
+            frame.origin.x = max(bounds.minX, min(frame.minX, bounds.maxX - frame.width))
+            frame.origin.y = max(bounds.minY, min(frame.minY, bounds.maxY - frame.height))
+            window.setFrame(frame, display: true)
+        }
+        saveFrame()
+        fitWindowToInput()
     }
 
     func applyAppearance(_ appearance: Appearance) {
@@ -449,39 +542,42 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
     private func layoutContents() {
         let w = surface.bounds.width, h = surface.bounds.height
         guard w > 0 else { return }
+        // Every length below is for 100% text and grows with the text size.
+        let s = textScale
         if app.note(id)?.isCompact == true {
             look.isHidden = true
-            let top: CGFloat = compactLabel.isHidden ? 6 : 25
-            let availableHeight = h - top - 6
-            compactLabel.frame = NSRect(x: 8, y: 6, width: w - 16, height: 16)
+            let top: CGFloat = compactLabel.isHidden ? 6 * s : 25 * s
+            let availableHeight = h - top - 6 * s
+            compactLabel.frame = NSRect(x: 8 * s, y: 6 * s, width: w - 16 * s, height: 16 * s)
             let reference = NSFont.monospacedDigitSystemFont(ofSize: 36, weight: .medium)
             let measured = (value.stringValue as NSString).size(withAttributes: [.font: reference])
-            let scale = min((w - 16) / max(1, measured.width), (availableHeight - 2) / max(1, measured.height))
-            value.font = .monospacedDigitSystemFont(ofSize: min(82, max(12, floor(36 * scale))), weight: .medium)
+            let scale = min((w - 16 * s) / max(1, measured.width), (availableHeight - 2) / max(1, measured.height))
+            value.font = .monospacedDigitSystemFont(ofSize: min(82 * s, max(12, floor(36 * scale))), weight: .medium)
             let height = (value.stringValue as NSString).size(withAttributes: [.font: value.font!]).height + 2
-            value.frame = NSRect(x: 8, y: top + (availableHeight - height) / 2, width: w - 16, height: height)
+            value.frame = NSRect(x: 8 * s, y: top + (availableHeight - height) / 2, width: w - 16 * s, height: height)
             return
         }
-        labelField.frame = NSRect(x: 16, y: 32, width: w - 32, height: 22)
-        let neededHeight = inputField.isHidden ? 28 : Self.inputHeight(for: inputField, width: w - 86)
+        labelField.frame = NSRect(x: 16 * s, y: 32 * s, width: w - 32 * s, height: 22 * s)
+        let inputTop = 65 * s, below = 70 * s
+        let neededHeight = inputField.isHidden ? 28 * s : Self.inputHeight(for: inputField, width: w - 86 * s, scale: s)
         // Overlay: grow down to just above the window's bottom edge. Grow window: stay above the hint; the window
         // stretches right after (see growthNeeded) and the next layout shows more. Past either limit the input scrolls.
-        let room = app.state.preferences.effectiveLongInputStyle == .overlay ? h - 65 - 8 : h - 65 - 4 - 70
-        let inputHeight = max(28, min(neededHeight, room))
+        let room = app.state.preferences.effectiveLongInputStyle == .overlay ? h - inputTop - 8 * s : h - inputTop - 4 * s - below
+        let inputHeight = max(28 * s, min(neededHeight, room))
         let oldInputFrame = inputField.frame
-        inputField.frame = NSRect(x: 16, y: 65, width: w - 86, height: inputHeight)
+        inputField.frame = NSRect(x: 16 * s, y: inputTop, width: w - 86 * s, height: inputHeight)
         if inputField.frame != oldInputFrame { inputField.noteFocusRingMaskChanged() }
         inputField.fitEditor()
-        start.frame = NSRect(x: w - 66, y: 65, width: 52, height: 28)
-        value.frame = NSRect(x: 12, y: 56, width: w - 24, height: max(32, h - 128))
+        start.frame = NSRect(x: w - 66 * s, y: inputTop, width: 52 * s, height: 28 * s)
+        value.frame = NSRect(x: 12 * s, y: 56 * s, width: w - 24 * s, height: max(32 * s, h - 128 * s))
         let reference = NSFont.monospacedDigitSystemFont(ofSize: 36, weight: .medium)
         let measured = (value.stringValue as NSString).size(withAttributes: [.font: reference])
-        let scale = min((w - 28) / max(1, measured.width), (value.frame.height - 2) / max(1, measured.height))
-        value.font = .monospacedDigitSystemFont(ofSize: max(12, min(82, floor(36 * scale))), weight: .medium)
-        hint.frame = NSRect(x: 16, y: h - 70, width: w - 32, height: 28)
-        details.frame = NSRect(x: 12, y: h - 34, width: 30, height: 24)
-        pause.frame = NSRect(x: 48, y: h - 34, width: 30, height: 24)
-        look.frame = NSRect(x: w - 42, y: h - 34, width: 30, height: 24)
+        let scale = min((w - 28 * s) / max(1, measured.width), (value.frame.height - 2) / max(1, measured.height))
+        value.font = .monospacedDigitSystemFont(ofSize: max(12, min(82 * s, floor(36 * scale))), weight: .medium)
+        hint.frame = NSRect(x: 16 * s, y: h - below, width: w - 32 * s, height: 28 * s)
+        details.frame = NSRect(x: 12 * s, y: h - 34 * s, width: 30 * s, height: 24 * s)
+        pause.frame = NSRect(x: 48 * s, y: h - 34 * s, width: 30 * s, height: 24 * s)
+        look.frame = NSRect(x: w - 42 * s, y: h - 34 * s, width: 30 * s, height: 24 * s)
         look.isHidden = false
         if growthNeeded(inputHeight: neededHeight) != inputGrowth {
             // Resizing the window inside a layout pass re-enters layout; do it right after.
@@ -490,8 +586,8 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
     }
 
     /// Field height for its text: one line is the usual 28pt, and it grows a line at a time to show all of it.
-    static func inputHeight(for field: NSTextField, width: CGFloat, maxLines: Int = 1000) -> CGFloat {
-        guard let font = field.font, width > 0 else { return 28 }
+    static func inputHeight(for field: NSTextField, width: CGFloat, scale: CGFloat = 1, maxLines: Int = 1000) -> CGFloat {
+        guard let font = field.font, width > 0 else { return 28 * scale }
         let lineHeight = ceil(NSLayoutManager().defaultLineHeight(for: font))
         let textHeight: CGFloat
         if let editor = field.currentEditor() as? NSTextView, let manager = editor.layoutManager,
@@ -506,7 +602,7 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
                 options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: [.font: font]).height
         }
         let lines = min(maxLines, max(1, Int((textHeight / lineHeight).rounded())))
-        return 28 + CGFloat(lines - 1) * lineHeight
+        return 28 * scale + CGFloat(lines - 1) * lineHeight
     }
 
     /// How much taller than its own size the window must be so the input doesn't run into the hint below it.
@@ -516,15 +612,17 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
         guard let window, app.note(id)?.isCompact != true, !inputField.isHidden, !window.inLiveResize,
               app.state.preferences.effectiveLongInputStyle == .growWindow else { return 0 }
         let baseHeight = surface.bounds.height - inputGrowth
-        // input top (65) + input + gap (4) + hint and buttons below (70)
-        let wanted = max(0, 65 + inputHeight + 4 + 70 - baseHeight)
+        // input top (65) + input + gap (4) + hint and buttons below (70), at 100% text
+        let s = textScale
+        let wanted = max(0, 65 * s + inputHeight + 4 * s + 70 * s - baseHeight)
         guard let screen = window.screen?.visibleFrame else { return wanted }
         return min(wanted, max(0, screen.height - (window.frame.height - inputGrowth)))
     }
 
     private func fitWindowToInput() {
         guard let window, window.inLiveResize == false else { return }
-        let height = inputField.isHidden ? 28 : Self.inputHeight(for: inputField, width: surface.bounds.width - 86)
+        let s = textScale
+        let height = inputField.isHidden ? 28 * s : Self.inputHeight(for: inputField, width: surface.bounds.width - 86 * s, scale: s)
         let wanted = growthNeeded(inputHeight: height)
         let delta = wanted - inputGrowth
         guard delta != 0 else { return }
@@ -541,7 +639,8 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
     private func setIcon(_ button: NSButton, symbol: String, label: String) {
         guard button.toolTip != label else { return }
         button.title = ""
-        button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: label)
+        let image = NSImage(systemSymbolName: symbol, accessibilityDescription: label)
+        button.image = image?.withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 11 * textScale, weight: .regular)) ?? image
         button.imagePosition = .imageOnly
         button.toolTip = label
         button.setAccessibilityLabel(label)
@@ -640,14 +739,14 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
             $0.controlsHidden = compact
         }
         (window as? CountdownWindow)?.setCompactMode(compact)
-        window.contentMinSize = compact ? NSSize(width: 120, height: 60) : NSSize(width: 220, height: 164)
+        window.contentMinSize = Self.minimumContentSize(compact: compact, scale: textScale)
         update(at: Date())
         let size: NSSize
-        if compact { size = NSSize(width: 176, height: 64) }
+        if compact { size = NSSize(width: (176 * textScale).rounded(), height: (64 * textScale).rounded()) }
         else if let frame = note.expandedFrame {
             // Stored frame is an outer-window frame; convert back to content size.
             size = window.contentRect(forFrameRect: NSRect(x: 0, y: 0, width: frame.width, height: frame.height)).size
-        } else { size = NSSize(width: 286, height: 196) }
+        } else { size = NSSize(width: (286 * textScale).rounded(), height: (196 * textScale).rounded()) }
         window.setContentSize(size)
         window.setFrameTopLeftPoint(topLeft)
         if let screen = window.screen {
