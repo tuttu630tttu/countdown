@@ -44,7 +44,7 @@ final class KeyboardShortcutsController: NSWindowController, NSTableViewDataSour
         introduction.textColor = .secondaryLabelColor
         root.addArrangedSubview(introduction)
 
-        for (id, title, width) in [("title", "操作", 230.0), ("keys", "キー", 150.0), ("command", "JSONでの名前", 170.0)] {
+        for (id, title, width) in [("title", "操作", 265.0), ("keys", "キー", 130.0), ("command", "JSONでの名前", 160.0)] {
             let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier(id))
             column.title = title
             column.width = width

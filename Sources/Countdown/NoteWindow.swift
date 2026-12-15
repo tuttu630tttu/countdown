@@ -336,8 +336,12 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
 
     static func minimumContentSize(compact: Bool, scale: CGFloat) -> NSSize {
         let base = compact ? NSSize(width: 120, height: 60) : NSSize(width: 220, height: 164)
-        return NSSize(width: ceil(base.width * scale), height: ceil(base.height * scale))
+        return NSSize(width: ceil(base.width * scale), height: ceil(base.height * scale + (compact ? 0 : titleBarRoom(scale))))
     }
+
+    /// The close, minimize and zoom buttons don't shrink with the text, so below 100% the content keeps
+    /// clear of them by moving down this much.
+    static func titleBarRoom(_ scale: CGFloat) -> CGFloat { max(0, 32 - 32 * scale) }
 
     /// Fonts and the smallest window follow the text size; the layout reads `textScale` itself.
     func applyTextScale() {
@@ -557,19 +561,21 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
             value.frame = NSRect(x: 8 * s, y: top + (availableHeight - height) / 2, width: w - 16 * s, height: height)
             return
         }
-        labelField.frame = NSRect(x: 16 * s, y: 32 * s, width: w - 32 * s, height: 22 * s)
-        let inputTop = 65 * s, below = 70 * s
-        let neededHeight = inputField.isHidden ? 28 * s : Self.inputHeight(for: inputField, width: w - 86 * s, scale: s)
+        let titleBar = Self.titleBarRoom(s)
+        labelField.frame = NSRect(x: 16 * s, y: 32 * s + titleBar, width: w - 32 * s, height: 22 * s)
+        let inputTop = 65 * s + titleBar, below = 70 * s
+        let oneLine = Self.inputHeight(for: inputField, width: 0, scale: s)
+        let neededHeight = inputField.isHidden ? oneLine : Self.inputHeight(for: inputField, width: w - 86 * s, scale: s)
         // Overlay: grow down to just above the window's bottom edge. Grow window: stay above the hint; the window
         // stretches right after (see growthNeeded) and the next layout shows more. Past either limit the input scrolls.
         let room = app.state.preferences.effectiveLongInputStyle == .overlay ? h - inputTop - 8 * s : h - inputTop - 4 * s - below
-        let inputHeight = max(28 * s, min(neededHeight, room))
+        let inputHeight = max(oneLine, min(neededHeight, room))
         let oldInputFrame = inputField.frame
         inputField.frame = NSRect(x: 16 * s, y: inputTop, width: w - 86 * s, height: inputHeight)
         if inputField.frame != oldInputFrame { inputField.noteFocusRingMaskChanged() }
         inputField.fitEditor()
-        start.frame = NSRect(x: w - 66 * s, y: inputTop, width: 52 * s, height: 28 * s)
-        value.frame = NSRect(x: 12 * s, y: 56 * s, width: w - 24 * s, height: max(32 * s, h - 128 * s))
+        start.frame = NSRect(x: w - 66 * s, y: inputTop, width: 52 * s, height: oneLine)
+        value.frame = NSRect(x: 12 * s, y: 56 * s + titleBar, width: w - 24 * s, height: max(32 * s, h - 128 * s - titleBar))
         let reference = NSFont.monospacedDigitSystemFont(ofSize: 36, weight: .medium)
         let measured = (value.stringValue as NSString).size(withAttributes: [.font: reference])
         let scale = min((w - 28 * s) / max(1, measured.width), (value.frame.height - 2) / max(1, measured.height))
@@ -586,9 +592,13 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
     }
 
     /// Field height for its text: one line is the usual 28pt, and it grows a line at a time to show all of it.
+    /// `width` 0 gives the one-line height.
     static func inputHeight(for field: NSTextField, width: CGFloat, scale: CGFloat = 1, maxLines: Int = 1000) -> CGFloat {
-        guard let font = field.font, width > 0 else { return 28 * scale }
+        guard let font = field.font else { return 28 * scale }
         let lineHeight = ceil(NSLayoutManager().defaultLineHeight(for: font))
+        // 28pt at 100%; when small, at least one line plus the fixed text inset, so the text isn't cut.
+        let oneLine = max(28 * scale, lineHeight + 2 * InputField.textInset.height)
+        guard width > 0 else { return oneLine }
         let textHeight: CGFloat
         if let editor = field.currentEditor() as? NSTextView, let manager = editor.layoutManager,
            let container = editor.textContainer {
@@ -602,7 +612,7 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
                 options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: [.font: font]).height
         }
         let lines = min(maxLines, max(1, Int((textHeight / lineHeight).rounded())))
-        return 28 * scale + CGFloat(lines - 1) * lineHeight
+        return oneLine + CGFloat(lines - 1) * lineHeight
     }
 
     /// How much taller than its own size the window must be so the input doesn't run into the hint below it.
@@ -614,7 +624,7 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
         let baseHeight = surface.bounds.height - inputGrowth
         // input top (65) + input + gap (4) + hint and buttons below (70), at 100% text
         let s = textScale
-        let wanted = max(0, 65 * s + inputHeight + 4 * s + 70 * s - baseHeight)
+        let wanted = max(0, 65 * s + Self.titleBarRoom(s) + inputHeight + 4 * s + 70 * s - baseHeight)
         guard let screen = window.screen?.visibleFrame else { return wanted }
         return min(wanted, max(0, screen.height - (window.frame.height - inputGrowth)))
     }
@@ -622,7 +632,7 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
     private func fitWindowToInput() {
         guard let window, window.inLiveResize == false else { return }
         let s = textScale
-        let height = inputField.isHidden ? 28 * s : Self.inputHeight(for: inputField, width: surface.bounds.width - 86 * s, scale: s)
+        let height = inputField.isHidden ? Self.inputHeight(for: inputField, width: 0, scale: s) : Self.inputHeight(for: inputField, width: surface.bounds.width - 86 * s, scale: s)
         let wanted = growthNeeded(inputHeight: height)
         let delta = wanted - inputGrowth
         guard delta != 0 else { return }
