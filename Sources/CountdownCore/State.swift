@@ -19,6 +19,7 @@ public struct Appearance: Codable, Equatable {
     public var color: NoteColor = .yellow
     public var opacity = 0.7
     public var floating = true
+    public static let opacityRange = 0.15...1.0
     public init() {}
 }
 
@@ -53,7 +54,8 @@ public enum LongInputStyle: String, Codable, CaseIterable {
     }
 }
 
-public struct Preferences: Codable {
+/// The ⌘, settings. Kept in settings.json (`SettingsFile`); older versions kept them in state.json.
+public struct Preferences: Codable, Equatable {
     public var appearance = Appearance()
     public var showSeconds = false
     public var displayMode: TimeDisplayMode?
@@ -265,11 +267,17 @@ public struct TimerNote: Codable, Identifiable {
 
 public struct AppState: Codable {
     public var version = 1
-    public var preferences = Preferences()
+    /// The settings that state.json held before settings.json. Read only to move them there at launch
+    /// (`SettingsStore.loadAtLaunch`); once moved it is nil, and state.json no longer has them.
+    public var legacyPreferences: Preferences?
     public var open: [TimerNote] = []
     public var closed: [TimerNote] = []
     public var sequence = 0
     public init() {}
+
+    enum CodingKeys: String, CodingKey {
+        case version, legacyPreferences = "preferences", open, closed, sequence
+    }
 
     public var previous: TimerNote? {
         open.filter { $0.specification != nil }.max { $0.inputOrder < $1.inputOrder }

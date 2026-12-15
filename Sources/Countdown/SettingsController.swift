@@ -5,7 +5,8 @@ final class SettingsController: NSWindowController {
     unowned let app: AppController
     let noteID: UUID?
     private let colors = NSPopUpButton()
-    private let opacity = NSSlider(value: 0.7, minValue: 0.15, maxValue: 1, target: nil, action: nil)
+    private let opacity = NSSlider(value: 0.7, minValue: Appearance.opacityRange.lowerBound,
+                                   maxValue: Appearance.opacityRange.upperBound, target: nil, action: nil)
     private let opacityLabel = NSTextField(labelWithString: "")
     private let floating = NSButton(checkboxWithTitle: "最前面に表示", target: nil, action: nil)
     private let displayMode = NSPopUpButton()
@@ -15,11 +16,12 @@ final class SettingsController: NSWindowController {
     private let sound = NSButton(checkboxWithTitle: "終了時に短い音を鳴らす", target: nil, action: nil)
     private let notifications = NSButton(checkboxWithTitle: "終了時にシステム通知を出す", target: nil, action: nil)
     private let confetti = NSButton(checkboxWithTitle: "終了時に窓の中へ紙吹雪を出す", target: nil, action: nil)
+    private let fileStatus = NSTextField(wrappingLabelWithString: "")
 
     init(app: AppController, noteID: UUID?) {
         self.app = app
         self.noteID = noteID
-        let height: CGFloat = noteID == nil ? 640 : 206
+        let height: CGFloat = noteID == nil ? 740 : 206
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 370, height: height),
             styleMask: [.titled, .closable], backing: .buffered, defer: false)
         window.title = noteID == nil ? "設定" : "このタイマーの外観"
@@ -82,6 +84,18 @@ final class SettingsController: NSWindowController {
             keyboard.bezelStyle = .rounded
             stack.addArrangedSubview(automations)
             stack.addArrangedSubview(keyboard)
+            let openFile = NSButton(title: "settings.json を開く", target: self, action: #selector(openJSON))
+            openFile.bezelStyle = .rounded
+            openFile.toolTip = "ファイルを直接編集できます。保存してCountdownに戻ると反映されます。"
+            stack.addArrangedSubview(openFile)
+            fileStatus.font = .systemFont(ofSize: 11)
+            fileStatus.preferredMaxLayoutWidth = 322
+            stack.addArrangedSubview(fileStatus)
+            // The window takes the height of its contents, so a long path in the last line still fits.
+            NSLayoutConstraint.activate([
+                window.contentView!.widthAnchor.constraint(equalToConstant: 370),
+                stack.bottomAnchor.constraint(equalTo: window.contentView!.bottomAnchor, constant: -24)
+            ])
         }
         for control in [colors, opacity, floating, displayMode, doubleClickAction, longInput, pause, sound, notifications, confetti] as [NSControl] {
             control.target = self
@@ -91,12 +105,13 @@ final class SettingsController: NSWindowController {
         opacity.setAccessibilityLabel("背景の不透明度")
         colors.setAccessibilityLabel("背景色")
         reload()
+        if noteID == nil { window.center() }
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     func reload() {
-        let prefs = app.state.preferences
+        let prefs = app.preferences
         let look = noteID.flatMap { app.note($0)?.appearance } ?? prefs.appearance
         colors.selectItem(at: NoteColor.allCases.firstIndex(of: look.color) ?? 0)
         opacity.doubleValue = look.opacity
@@ -106,11 +121,41 @@ final class SettingsController: NSWindowController {
             displayMode.selectItem(at: TimeDisplayMode.allCases.firstIndex(of: prefs.effectiveDisplayMode) ?? 0)
             doubleClickAction.selectItem(at: CompactDoubleClickAction.allCases.firstIndex(of: prefs.effectiveCompactDoubleClickAction) ?? 0)
             longInput.selectItem(at: LongInputStyle.allCases.firstIndex(of: prefs.effectiveLongInputStyle) ?? 0)
+            if let error = app.settingsError {
+                fileStatus.stringValue = "settings.json を読み込めませんでした。直すまで、この画面の変更はファイルに書きません。\n" + error
+                fileStatus.textColor = .systemRed
+            } else {
+                fileStatus.stringValue = "変更は settings.json にすぐ保存されます。\n" + app.settingsStore.url.path
+                fileStatus.textColor = .secondaryLabelColor
+            }
+            fitToContents()
         }
         pause.state = prefs.pauseEnabled ? .on : .off
         sound.state = prefs.soundEnabled ? .on : .off
         notifications.state = prefs.notificationsEnabled ? .on : .off
         confetti.state = prefs.confettiEnabled ? .on : .off
+    }
+
+    /// The status line changes length (a path, or an error from settings.json), so the window follows its height,
+    /// keeping its top edge where it is.
+    private func fitToContents() {
+        guard let window, let content = window.contentView else { return }
+        content.layoutSubtreeIfNeeded()
+        let size = content.fittingSize
+        guard size.height != content.frame.height else { return }
+        var frame = window.frameRect(forContentRect: NSRect(origin: .zero, size: size))
+        frame.origin = NSPoint(x: window.frame.minX, y: window.frame.maxY - frame.height)
+        window.setFrame(frame, display: true)
+    }
+
+    @objc private func openJSON() {
+        let url = app.settingsStore.url
+        if !FileManager.default.fileExists(atPath: url.path) { app.preferencesChanged(app.preferences) }
+        // A JSON file may have no app to open it; fall back to TextEdit.
+        if !NSWorkspace.shared.open(url) {
+            NSWorkspace.shared.open([url], withApplicationAt: URL(fileURLWithPath: "/System/Applications/TextEdit.app"),
+                                    configuration: NSWorkspace.OpenConfiguration())
+        }
     }
 
     @objc private func changed(_ sender: NSControl) {
@@ -123,7 +168,7 @@ final class SettingsController: NSWindowController {
             app.modify(noteID) { $0.appearance = look }
             app.controllers[noteID]?.applyAppearance(look)
         } else {
-            var prefs = app.state.preferences
+            var prefs = app.preferences
             prefs.appearance = look
             prefs.displayMode = TimeDisplayMode.allCases[max(0, displayMode.indexOfSelectedItem)]
             prefs.showSeconds = prefs.displayMode == .seconds

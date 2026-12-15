@@ -94,6 +94,36 @@ open dist/Countdown.app
 
 初期設定は最前面表示ON、背景の不透明度0.7、分表示です。
 音・通知・紙吹雪・一時停止機能は初期OFFです。
+
+設定は保存フォルダの `settings.json` に入っていて、直接書き換えることもできます。
+設定画面の「settings.json を開く」で開き、保存してCountdownに戻ると反映されます。
+
+```json
+{
+  "newTimer.color": "yellow",
+  "newTimer.opacity": 0.70,
+  "newTimer.floating": true,
+  "timer.display": "minutes",
+  "timer.pause": false,
+  "compact.doubleClick": "clickedArea",
+  "input.longInput": "growWindow",
+  "finish.sound": false,
+  "finish.notification": false,
+  "finish.confetti": false
+}
+```
+
+| 名前 | 値 |
+| --- | --- |
+| `newTimer.color` | `"yellow"` `"mint"` `"blue"` `"pink"` `"purple"` `"neutral"` |
+| `newTimer.opacity` | 0.15〜1 の数 |
+| `timer.display` | `"minutes"`（分）`"seconds"`（時:分:秒）`"automatic"`（自動） |
+| `compact.doubleClick` | `"clickedArea"`（クリックした場所に合わせる）`"time"` `"label"` |
+| `input.longInput` | `"growWindow"`（窓ごと伸ばす）`"overlay"`（窓の中で重ねる） |
+| そのほか | `true` か `false` |
+
+書かなかった名前は初期設定になります。名前や値を間違えると、どこが違うかを表示して前の設定のまま動きます。
+`//` のコメントや最後の項目の後ろのカンマも読めますが、設定画面で変更するとファイルは書き直され、コメントは消えます。
 自動表示は「1日2時間」「1時間23分」「23分45秒」「45秒」のように切り替わります。
 
 ### 繰り返し
@@ -167,7 +197,8 @@ open dist/Countdown.app
 - 一時停止は、設定で有効にした場合の相対時間のみです。再開すると締切が延びます。
 - 全部の窓を閉じてもアプリは残ります。⌘Nで新しい窓を開けます。
 
-設定とタイマーは `~/Library/Application Support/Countdown/state.json` に保存します。
+タイマーは `~/Library/Application Support/Countdown/state.json`、設定は同じフォルダの `settings.json` に保存します。
+以前のバージョンで `state.json` に入っていた設定は、初回起動時に `settings.json` へ移します。
 保存データが読めない場合は、元のファイルを上書きせずにエラーを表示して終了します。
 
 ## 不具合・UIの感想

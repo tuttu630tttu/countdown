@@ -240,7 +240,7 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
             guard let self else { return }
             let labelPoint = self.compactLabel.convert(location, from: nil)
             let clickedLabel = !self.compactLabel.isHidden && self.compactLabel.bounds.contains(labelPoint)
-            if self.app.state.preferences.effectiveCompactDoubleClickAction.editsLabel(clickedLabel: clickedLabel) {
+            if self.app.preferences.effectiveCompactDoubleClickAction.editsLabel(clickedLabel: clickedLabel) {
                 self.editLabel()
             } else { self.editTime() }
         }
@@ -458,7 +458,7 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
         labelField.isHidden = compact
         compactLabel.isHidden = !compact || note.label.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         compactLabel.stringValue = note.label
-        let clickAction = app.state.preferences.effectiveCompactDoubleClickAction
+        let clickAction = app.preferences.effectiveCompactDoubleClickAction
         let labelHelp = clickAction.editsLabel(clickedLabel: true) && labelField.isEditable
             ? "ダブルクリックでラベルを編集" : "ダブルクリックで時間を設定"
         compactLabel.toolTip = note.label + "\n" + labelHelp
@@ -473,12 +473,12 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
         inputField.isHidden = !inputMode
         start.isHidden = !inputMode
         value.isHidden = !compact && inputMode
-        pause.isHidden = compact || !running || editing || (!app.state.preferences.pauseEnabled && note.pausedRemaining == nil)
+        pause.isHidden = compact || !running || editing || (!app.preferences.pauseEnabled && note.pausedRemaining == nil)
             || !note.canPause
         setIcon(pause, symbol: note.pausedRemaining == nil ? "pause.fill" : "play.fill",
                 label: note.pausedRemaining == nil ? "一時停止" : "再開")
         if let seconds = note.remaining(at: now) {
-            value.stringValue = RemainingTime.text(seconds: seconds, mode: app.state.preferences.effectiveDisplayMode)
+            value.stringValue = RemainingTime.text(seconds: seconds, mode: app.preferences.effectiveDisplayMode)
         }
         if compact || editingLabel {
             if note.isStopped { value.stringValue = "中止しました" }
@@ -572,7 +572,7 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
         let neededHeight = inputField.isHidden ? oneLine : Self.inputHeight(for: inputField, width: w - 86 * s, scale: s)
         // Overlay: grow down to just above the window's bottom edge. Grow window: stay above the hint; the window
         // stretches right after (see growthNeeded) and the next layout shows more. Past either limit the input scrolls.
-        let room = app.state.preferences.effectiveLongInputStyle == .overlay ? h - inputTop - 8 * s : h - inputTop - 4 * s - below
+        let room = app.preferences.effectiveLongInputStyle == .overlay ? h - inputTop - 8 * s : h - inputTop - 4 * s - below
         let inputHeight = max(oneLine, min(neededHeight, room))
         let oldInputFrame = inputField.frame
         inputField.frame = NSRect(x: 16 * s, y: inputTop, width: w - 86 * s, height: inputHeight)
@@ -624,7 +624,7 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
     /// (past that the input scrolls inside).
     private func growthNeeded(inputHeight: CGFloat) -> CGFloat {
         guard let window, app.note(id)?.isCompact != true, !inputField.isHidden, !window.inLiveResize,
-              app.state.preferences.effectiveLongInputStyle == .growWindow else { return 0 }
+              app.preferences.effectiveLongInputStyle == .growWindow else { return 0 }
         let baseHeight = surface.bounds.height - inputGrowth
         // input top (65) + input + gap (4) + hint and buttons below (70), at 100% text
         let s = textScale
