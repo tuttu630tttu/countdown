@@ -247,7 +247,8 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
         }
         setIcon(details, symbol: "calendar", label: "終了日時を指定")
         setIcon(look, symbol: "slider.horizontal.3", label: "色・不透明度・最前面表示")
-        for view in [labelField, compactLabel, inputField, value, hint, start, details, look, pause] { surface.addSubview(view) }
+        // The input comes last so, in the overlay style, a long command lies over the hint and buttons below it.
+        for view in [labelField, compactLabel, value, hint, start, details, look, pause, inputField] { surface.addSubview(view) }
         if !note.isCompact, note.pausedRemaining == nil, note.deadline == nil || note.isFinished(at: Date()) {
             window.initialFirstResponder = inputField
         }
@@ -405,7 +406,11 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
             return
         }
         labelField.frame = NSRect(x: 16, y: 32, width: w - 32, height: 22)
-        let inputHeight = inputField.isHidden ? 28 : Self.inputHeight(for: inputField, width: w - 86)
+        let neededHeight = inputField.isHidden ? 28 : Self.inputHeight(for: inputField, width: w - 86)
+        // Overlay: grow down to just above the window's bottom edge. Grow window: stay above the hint; the window
+        // stretches right after (see growthNeeded) and the next layout shows more. Past either limit the input scrolls.
+        let room = app.state.preferences.effectiveLongInputStyle == .overlay ? h - 65 - 8 : h - 65 - 4 - 70
+        let inputHeight = max(28, min(neededHeight, room))
         inputField.frame = NSRect(x: 16, y: 65, width: w - 86, height: inputHeight)
         if let editor = inputField.currentEditor() as? NSTextView, let clip = editor.superview as? NSClipView {
             // While typing, AppKit keeps the text's clip view at its old height and only re-centres it when the field
@@ -428,7 +433,7 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
         pause.frame = NSRect(x: 48, y: h - 34, width: 30, height: 24)
         look.frame = NSRect(x: w - 42, y: h - 34, width: 30, height: 24)
         look.isHidden = false
-        if growthNeeded(inputHeight: inputHeight) != inputGrowth {
+        if growthNeeded(inputHeight: neededHeight) != inputGrowth {
             // Resizing the window inside a layout pass re-enters layout; do it right after.
             DispatchQueue.main.async { [weak self] in self?.fitWindowToInput() }
         }
@@ -463,7 +468,8 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
     /// Two lines fit the default window; from the third line on it stretches, as far as the screen allows
     /// (past that the input scrolls inside).
     private func growthNeeded(inputHeight: CGFloat) -> CGFloat {
-        guard let window, app.note(id)?.isCompact != true, !inputField.isHidden, !window.inLiveResize else { return 0 }
+        guard let window, app.note(id)?.isCompact != true, !inputField.isHidden, !window.inLiveResize,
+              app.state.preferences.effectiveLongInputStyle == .growWindow else { return 0 }
         let baseHeight = surface.bounds.height - inputGrowth
         // input top (65) + input + gap (4) + hint and buttons below (70)
         let wanted = max(0, 65 + inputHeight + 4 + 70 - baseHeight)

@@ -172,6 +172,7 @@ import Foundation
         let legacy = Data(#"{"appearance":{"color":"yellow","opacity":0.7,"floating":true},"showSeconds":false,"pauseEnabled":false,"soundEnabled":false,"notificationsEnabled":false,"confettiEnabled":false}"#.utf8)
         var preferences = try JSONDecoder().decode(Preferences.self, from: legacy)
         checkEqual(preferences.effectiveCompactDoubleClickAction, .clickedArea)
+        checkEqual(preferences.effectiveLongInputStyle, .growWindow)
         for action in CompactDoubleClickAction.allCases {
             preferences.compactDoubleClickAction = action
             var state = AppState()
@@ -183,6 +184,15 @@ import Foundation
             let restored = try JSONDecoder().decode(AppState.self, from: JSONEncoder().encode(state))
             checkEqual(restored.preferences.effectiveCompactDoubleClickAction, action)
             checkEqual(restored.open[0].deadline, note.deadline)
+        }
+    }
+
+    @Test func testLongInputStyleIsSaved() throws {
+        for style in LongInputStyle.allCases {
+            var state = AppState()
+            state.preferences.longInputStyle = style
+            let restored = try JSONDecoder().decode(AppState.self, from: JSONEncoder().encode(state))
+            checkEqual(restored.preferences.effectiveLongInputStyle, style)
         }
     }
 
