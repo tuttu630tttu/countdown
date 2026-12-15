@@ -366,19 +366,23 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
 
     enum ZoomKind { case all, window, text }
 
-    /// ⌘+ / ⌘− change window and text together, ⌥⌘ the window only, ⌃⌘ the text only. `direction` 0 is ⌘0.
+    /// ⌘+ / ⌘− change window and text together, ⌥⌘ the window only, ⌃⌘ the text only. `.all` with `direction` 0 is ⌘0.
     func zoom(_ kind: ZoomKind, _ direction: Int) {
         guard let window, app.note(id) != nil else { return }
         let old = app.note(id)?.effectiveTextScale ?? 1
         switch kind {
         case .window:
             resizeContent(by: direction > 0 ? 1.1 : 1 / 1.1)
+        case .all where direction == 0:
+            // ⌘0: 100% text and the size a new window has, also after resizing with the mouse.
+            app.modify(id) { $0.textScale = nil }
+            applyTextScale()
+            let compact = app.note(id)?.isCompact == true
+            setContentSize(compact ? NSSize(width: 176, height: 64) : NSSize(width: 286, height: 196))
+            update(at: Date())
         case .text, .all:
-            let new = direction == 0 ? 1 : Zoom.step(old, by: direction)
-            guard new != old else {
-                if direction != 0 { NSSound.beep() } // already at 50% or 300%
-                return
-            }
+            let new = Zoom.step(old, by: direction)
+            guard new != old else { NSSound.beep(); return } // already at 50% or 300%
             app.modify(id) { $0.textScale = new == 1 ? nil : new }
             applyTextScale()
             if kind == .all { resizeContent(by: CGFloat(new / old)) }
