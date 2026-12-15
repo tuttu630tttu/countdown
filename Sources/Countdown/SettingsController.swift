@@ -105,6 +105,7 @@ final class SettingsController: NSWindowController {
         opacity.setAccessibilityLabel("背景の不透明度")
         colors.setAccessibilityLabel("背景色")
         reload()
+        if noteID == nil { window.center() }
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -127,11 +128,24 @@ final class SettingsController: NSWindowController {
                 fileStatus.stringValue = "変更は settings.json にすぐ保存されます。\n" + app.settingsStore.url.path
                 fileStatus.textColor = .secondaryLabelColor
             }
+            fitToContents()
         }
         pause.state = prefs.pauseEnabled ? .on : .off
         sound.state = prefs.soundEnabled ? .on : .off
         notifications.state = prefs.notificationsEnabled ? .on : .off
         confetti.state = prefs.confettiEnabled ? .on : .off
+    }
+
+    /// The status line changes length (a path, or an error from settings.json), so the window follows its height,
+    /// keeping its top edge where it is.
+    private func fitToContents() {
+        guard let window, let content = window.contentView else { return }
+        content.layoutSubtreeIfNeeded()
+        let size = content.fittingSize
+        guard size.height != content.frame.height else { return }
+        var frame = window.frameRect(forContentRect: NSRect(origin: .zero, size: size))
+        frame.origin = NSPoint(x: window.frame.minX, y: window.frame.maxY - frame.height)
+        window.setFrame(frame, display: true)
     }
 
     @objc private func openJSON() {
