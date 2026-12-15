@@ -244,13 +244,15 @@ public enum TimerRequest {
     case automation(AutomationDefinition)
     /// `every 30m -c 3`, or `hourly` as `every :00`.
     case repeating(RepeatRequest)
+    /// `25m -l 集中; 5m -l 休憩`: elements run one after another.
+    case list(ListRequest)
 
     public static func resolve(_ raw: String, previous: TimerNote?, library: AutomationLibrary) throws -> Self {
         let input = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         if input.isEmpty {
             guard let previous else { throw TimeInputError.invalid }
             // A new run of the same command, counted again from 1.
-            if previous.repeating != nil, let input = previous.input, !input.isEmpty {
+            if previous.repeating != nil || previous.list != nil, let input = previous.input, !input.isEmpty {
                 return try resolve(input, previous: nil, library: library)
             }
             if let run = previous.automation {
@@ -261,6 +263,9 @@ public enum TimerRequest {
             }
             guard let input = previous.input, let spec = previous.specification else { throw TimeInputError.invalid }
             return .timer(input: input, specification: spec)
+        }
+        if library.named(input) == nil, ListRequest.looksLikeList(input) {
+            return .list(try ListRequest.parse(input, library: library))
         }
         let line = try CommandInput.parse(input)
         if line.command != nil {

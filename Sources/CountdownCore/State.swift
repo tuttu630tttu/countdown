@@ -93,6 +93,8 @@ public struct TimerNote: Codable, Identifiable {
     public var automation: AutomationRun?
     /// Set while the note runs `every` (or `hourly`), and kept after it ends or is stopped.
     public var repeating: RepeatRun?
+    /// Set while the note runs a list such as `25m; 5m`, and kept after it ends or is stopped.
+    public var list: ListRun?
     // Hourly timers before `every` saved these three fields. `AppState.migrate()` turns them into `repeating`.
     public var hourlyAligned: Bool?
     public var hourlyCount: Int?
@@ -101,9 +103,11 @@ public struct TimerNote: Codable, Identifiable {
     public var isCompact: Bool { controlsHidden == true }
     /// Relative times pause, also while repeating (`every 30m`). Clock-aligned repeats such as `hourly` do not.
     public var canPause: Bool { automation == nil && specification?.canPause == true }
-    public var isRepeating: Bool { automation != nil || repeating?.stopped == false }
-    /// True after the user stopped an automation or a repeating timer.
-    public var isStopped: Bool { automation?.stopped == true || repeating?.stopped == true }
+    public var isRepeating: Bool { automation != nil || repeating?.stopped == false || list?.stopped == false }
+    /// True after the user stopped an automation, a repeating timer or a list.
+    public var isStopped: Bool { automation?.stopped == true || repeating?.stopped == true || list?.stopped == true }
+    /// True while an automation or a labelled list sets the label for each step.
+    public var labelIsAutomatic: Bool { automation != nil || list?.ownsLabel == true }
 
     /// The next top of the hour strictly after `date`.
     public static func nextHour(after date: Date, calendar: Calendar = .current) -> Date {
@@ -129,6 +133,7 @@ public struct TimerNote: Codable, Identifiable {
         self.specification = specification
         automation = nil
         repeating = nil
+        list = nil
         deadline = end
         pausedRemaining = nil
         completionHandled = false
@@ -151,6 +156,7 @@ public struct TimerNote: Codable, Identifiable {
     /// Returns true once per eligible completion, including automation boundaries and repeated rounds.
     public mutating func completeIfNeeded(at now: Date, allowEffects: Bool, calendar: Calendar = .current) -> Bool {
         if repeating?.stopped == false { return advanceRepeat(at: now, allowEffects: allowEffects, calendar: calendar) }
+        if list?.stopped == false { return advanceList(at: now, allowEffects: allowEffects, calendar: calendar) }
         if automation != nil { return advanceAutomation(at: now, allowEffects: allowEffects) }
         guard isFinished(at: now), !completionHandled else { return false }
         completionHandled = true
@@ -194,6 +200,7 @@ public struct TimerNote: Codable, Identifiable {
         let run = try AutomationRun(definition: definition, now: now, calendar: calendar)
         automation = run
         repeating = nil
+        list = nil
         input = definition.name
         specification = .date(run.deadlines.last!)
         pausedRemaining = nil
@@ -207,6 +214,7 @@ public struct TimerNote: Codable, Identifiable {
         let end = try run.nextBoundary(after: now, calendar: calendar)
         repeating = run
         automation = nil
+        list = nil
         input = request.input
         specification = request.specification
         if label.isEmpty { label = run.title }
@@ -221,10 +229,43 @@ public struct TimerNote: Codable, Identifiable {
         try! start(repeating: .hourly(limit: limit), now: now, order: order, calendar: calendar)
     }
 
+    /// Runs a list such as `25m -l 集中; 5m -l 休憩`, each element from the end of the one before.
+    public mutating func start(list request: ListRequest, now: Date, order: Int, calendar: Calendar = .current) throws {
+        var run = ListRun(request)
+        let end = try run.start(at: now, calendar: calendar)
+        list = run
+        automation = nil
+        repeating = nil
+        input = request.input
+        specification = run.current.specification
+        if run.ownsLabel { label = run.current.label }
+        deadline = end
+        pausedRemaining = nil
+        completionHandled = false
+        inputOrder = order
+    }
+
+    /// Moves to the next element once the deadline passes. Elements passed during sleep are skipped without effects.
+    private mutating func advanceList(at now: Date, allowEffects: Bool, calendar: Calendar) -> Bool {
+        guard var run = list, !completionHandled, isFinished(at: now), let reached = deadline else { return false }
+        guard let result = try? run.catchUp(from: reached, now: now, calendar: calendar) else {
+            completionHandled = true
+            return allowEffects
+        }
+        list = run
+        specification = run.current.specification
+        if run.ownsLabel { label = run.current.label }
+        deadline = result.deadline
+        completionHandled = result.finished
+        // Like automations, a list that ran out during sleep is not replayed.
+        return allowEffects && (!result.finished || result.passed == 1)
+    }
+
     public mutating func stopAutomation(at now: Date) {
         guard isRepeating else { return }
         automation?.stopped = true
         repeating?.stopped = true
+        list?.stopped = true
         deadline = now
         pausedRemaining = nil
         completionHandled = true
