@@ -452,7 +452,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation
     }
 
     private var active: NoteWindowController? {
-        if let selected = NSApp.keyWindow ?? NSApp.mainWindow {
+        // The ⌘K panel acts on the timer behind it.
+        if let selected = NSApp.keyWindow ?? NSApp.mainWindow, selected !== commandSearch?.window {
             return controllers.values.first { $0.window === selected }
         }
         // A borderless timer can be visible without a key or main window after

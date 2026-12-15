@@ -133,11 +133,16 @@ final class KeyboardShortcutsController: NSWindowController, NSTableViewDataSour
         let keys = bindings.keys(for: command.id)
         let conflicted = keys.contains { bindings.commands(using: $0).count > 1 }
         field.textColor = .labelColor
+        field.font = .systemFont(ofSize: NSFont.systemFontSize)
         switch id {
         case "title":
             field.stringValue = command.group + " › " + command.title
         case "keys":
-            if recordingID == command.id { field.stringValue = "キーを押してください…"; field.textColor = .controlAccentColor }
+            if recordingID == command.id {
+                field.stringValue = "入力待ち…"
+                field.textColor = .labelColor
+                field.font = .systemFont(ofSize: NSFont.systemFontSize, weight: .semibold)
+            }
             else {
                 field.stringValue = keys.isEmpty ? "—" : keys.map(\.symbol).joined(separator: "  ")
                 if conflicted { field.stringValue += "  ⚠︎重複"; field.textColor = .systemRed }
