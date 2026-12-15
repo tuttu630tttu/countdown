@@ -31,7 +31,8 @@ macOSのスティッキーズのように、机の好きな場所へ時間の付
 | 対象 | 役割 |
 | --- | --- |
 | `CountdownCore/TimeInput.swift` | 入力の解釈、終了日時の計算、残り時間の書式 |
-| `CountdownCore/State.swift` | 設定、タイマーの状態、履歴、JSONの保存と読み込み |
+| `CountdownCore/State.swift` | 設定の値、タイマーの状態、履歴、state.jsonの保存と読み込み |
+| `CountdownCore/Settings.swift` | settings.json の書式・検証・保存、state.json からの移行 |
 | `Countdown/AppController.swift` | ウィンドウ管理、メニュー、定期更新、終了通知 |
 | `Countdown/NoteWindow.swift` | 通常表示・小窓表示、入力、ドラッグ、サイズ変更 |
 | `Countdown/SettingsController.swift` | 共通設定と各窓の外観設定 |
@@ -175,7 +176,7 @@ OSの時計を変更した場合の補正は現在行っていない。開始済
 
 保存先は `~/Library/Application Support/Countdown/state.json`。
 
-共通設定、各窓のラベル・外観・位置・サイズ・表示モード、確定した入力と順序、終了日時、
+各窓のラベル・外観・位置・サイズ・表示モード、確定した入力と順序、終了日時、
 一時停止中の残り時間、終了処理済みの状態、閉じた窓の履歴を保存する。
 
 - ⌘Qでは開いている窓を保存し、次回起動時に復元。
@@ -185,6 +186,17 @@ OSの時計を変更した場合の補正は現在行っていない。開始済
 
 JSONはアトミックに書き込む。読み込みエラー時は元のデータを上書きせず、エラーを表示して終了する。
 追加項目は旧データでも読み込めるようにする。表示設定は旧 `showSeconds` の値を新しいモードに引き継ぐ。
+
+### settings.json
+
+⌘, の共通設定は同じフォルダの `settings.json` に置く（keybindings.json・automations.json と同じ考え方）。
+
+- `"timer.display": "seconds"` のような平らなオブジェクト。名前はVS Code風に `分類.項目`。アプリは全項目を決まった順で書き、手書きで省いた項目は初期値。
+- 設定画面の変更はすぐファイルに書く。ファイルの直接編集はアプリが前面に戻ったときに読み直す。
+- 知らない名前・型や値の誤りは名前を挙げたエラーにし、前の設定のまま動く。誤りがある間は画面の変更をファイルに書かない（手で書いた内容を消さない）。
+- JSON5として読むので、コメントと末尾カンマを許す。ただし画面から保存すると書き直す。
+- ファイルで通知をONにしたときも、チェックボックスと同じくmacOSに許可を求める。
+- 移行：起動時に settings.json がなければ、旧 state.json の `preferences`（なければ初期値）から作り、state.json からは消す。settings.json があればそちらを優先する。settings.json が壊れていれば state.json の旧設定を残し、直るまでそれで動く。
 
 ## 終了通知
 

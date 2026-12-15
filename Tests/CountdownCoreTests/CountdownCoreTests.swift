@@ -112,12 +112,15 @@ import Foundation
         defer { try? FileManager.default.removeItem(at: directory) }
         let store = StateStore(url: directory.appendingPathComponent("state.json"))
         var state = AppState()
-        state.preferences.showSeconds = true
         state.open = [TimerNote()]
+        state.sequence = 3
         try store.save(state)
         let restored = try store.load()
         checkEqual(restored.open.first?.id, state.open.first?.id)
-        checkTrue(restored.preferences.showSeconds)
+        checkEqual(restored.sequence, 3)
+        // Settings live in settings.json now.
+        let saved = String(decoding: try Data(contentsOf: store.url), as: UTF8.self)
+        checkTrue(!saved.contains("\"preferences\""))
         let broken = Data("broken".utf8)
         try broken.write(to: store.url)
         checkThrows(try store.load())
@@ -175,24 +178,17 @@ import Foundation
         checkEqual(preferences.effectiveLongInputStyle, .growWindow)
         for action in CompactDoubleClickAction.allCases {
             preferences.compactDoubleClickAction = action
-            var state = AppState()
-            state.preferences = preferences
-            var note = TimerNote()
-            let now = Date()
-            try note.start(input: "3m", specification: .duration(180), now: now, order: 1)
-            state.open = [note]
-            let restored = try JSONDecoder().decode(AppState.self, from: JSONEncoder().encode(state))
-            checkEqual(restored.preferences.effectiveCompactDoubleClickAction, action)
-            checkEqual(restored.open[0].deadline, note.deadline)
+            let restored = try SettingsFile.decode(SettingsFile.encode(preferences))
+            checkEqual(restored.effectiveCompactDoubleClickAction, action)
         }
     }
 
     @Test func testLongInputStyleIsSaved() throws {
         for style in LongInputStyle.allCases {
-            var state = AppState()
-            state.preferences.longInputStyle = style
-            let restored = try JSONDecoder().decode(AppState.self, from: JSONEncoder().encode(state))
-            checkEqual(restored.preferences.effectiveLongInputStyle, style)
+            var preferences = Preferences()
+            preferences.longInputStyle = style
+            let restored = try SettingsFile.decode(SettingsFile.encode(preferences))
+            checkEqual(restored.effectiveLongInputStyle, style)
         }
     }
 

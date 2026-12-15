@@ -4,6 +4,12 @@ import CountdownCore
 
 final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation, UNUserNotificationCenterDelegate {
     var state = AppState()
+    /// The ⌘, settings, from settings.json.
+    private(set) var preferences = Preferences()
+    private(set) var settingsError: String?
+    private var settingsData: Data?
+    private var lastSettingsErrorShown: String?
+    let settingsStore: SettingsStore
     var controllers: [UUID: NoteWindowController] = [:]
     private var settings: SettingsController?
     private var appearanceWindows: [UUID: SettingsController] = [:]
@@ -35,6 +41,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation
         store = StateStore(url: directory.appendingPathComponent("state.json"))
         automationStore = AutomationStore(url: directory.appendingPathComponent("automations.json"))
         keybindingStore = KeybindingStore(url: directory.appendingPathComponent("keybindings.json"))
+        settingsStore = SettingsStore(url: directory.appendingPathComponent("settings.json"))
         super.init()
     }
 
@@ -50,6 +57,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation
             NSApp.terminate(nil)
             return
         }
+        loadSettingsAtLaunch()
         reloadAutomations()
         let now = Date()
         for index in state.open.indices {
@@ -81,8 +89,72 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
-        if canSave { reloadAutomations() }
+        if canSave { reloadAutomations(); reloadSettings() }
         reloadKeybindings()
+    }
+
+    /// Moves the settings out of an old state.json into settings.json the first time, then reads settings.json.
+    private func loadSettingsAtLaunch() {
+        do {
+            let loaded = try settingsStore.loadAtLaunch(moving: &state)
+            preferences = loaded.preferences
+            settingsData = loaded.data
+            settingsError = nil
+        } catch {
+            // Run with the settings from before until the file is fixed; state.json keeps its old copy meanwhile.
+            preferences = state.legacyPreferences ?? Preferences()
+            settingsData = try? settingsStore.data()
+            settingsError = error.localizedDescription
+            showSettingsProblem()
+        }
+    }
+
+    /// Reads settings.json again when it changed, e.g. after editing it in another app. A broken file keeps the
+    /// settings from before and says why, once per mistake.
+    func reloadSettings() {
+        let data: Data?
+        do { data = try settingsStore.data() }
+        catch { settingsError = error.localizedDescription; showSettingsProblem(); return }
+        guard data != settingsData else { return }
+        settingsData = data
+        do {
+            let updated = try data.map { try SettingsFile.decode($0) } ?? Preferences()
+            settingsError = nil
+            lastSettingsErrorShown = nil
+            if state.legacyPreferences != nil { state.legacyPreferences = nil; saveSoon() }
+            apply(updated)
+        } catch {
+            settingsError = error.localizedDescription
+            settings?.reload()
+            showSettingsProblem()
+        }
+    }
+
+    private func showSettingsProblem() {
+        guard let settingsError, settingsError != lastSettingsErrorShown else { return }
+        lastSettingsErrorShown = settingsError
+        showError("settings.json を読み込めませんでした。\n\(settingsError)\n\n前の設定のまま動きます。\n\(settingsStore.url.path)")
+    }
+
+    private func apply(_ updated: Preferences) {
+        let askNotifications = updated.notificationsEnabled && !preferences.notificationsEnabled
+        preferences = updated
+        refresh()
+        settings?.reload()
+        // Turned on in the file: ask macOS for permission as the checkbox does.
+        if askNotifications { requestNotifications(true) }
+    }
+
+    /// Writes settings.json after a change in the settings window. While the file has a mistake it is left alone,
+    /// so a hand edit is not lost; the change still applies until the app quits.
+    private func saveSettings() {
+        guard settingsError == nil else {
+            settings?.reload()
+            showSettingsProblem()
+            return
+        }
+        do { settingsData = try settingsStore.save(preferences) }
+        catch { showError("settings.json を保存できませんでした。\n\(error.localizedDescription)") }
     }
 
     /// Reads keybindings.json again when it changed, e.g. after editing it in another app. A broken file keeps the
@@ -232,7 +304,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation
     }
 
     @objc func newTimer(_ sender: Any?) {
-        let note = TimerNote(appearance: state.preferences.appearance)
+        let note = TimerNote(appearance: preferences.appearance)
         state.open.append(note)
         openWindow(note, focus: true)
         saveSoon()
@@ -292,7 +364,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation
     func togglePause(_ id: UUID) {
         guard let note = note(id) else { return }
         if note.pausedRemaining != nil { modify(id) { $0.resume(at: Date()) } }
-        else if state.preferences.pauseEnabled { modify(id) { $0.pause(at: Date()) } }
+        else if preferences.pauseEnabled { modify(id) { $0.pause(at: Date()) } }
         refresh()
     }
 
@@ -332,9 +404,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation
     @objc private func didWake(_ notification: Notification) { tick(allowEffects: false); sleeping = false; lastTick = Date() }
 
     private func finish(_ note: TimerNote, final: Bool) {
-        if state.preferences.soundEnabled { NSSound(named: "Glass")?.play() }
-        if state.preferences.confettiEnabled { controllers[note.id]?.celebrate() }
-        if state.preferences.notificationsEnabled {
+        if preferences.soundEnabled { NSSound(named: "Glass")?.play() }
+        if preferences.confettiEnabled { controllers[note.id]?.celebrate() }
+        if preferences.notificationsEnabled {
             let content = UNMutableNotificationContent()
             content.title = note.label.isEmpty ? (note.automation?.definition.name ?? "タイマー") : note.label
             if let run = note.repeating {
@@ -395,6 +467,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation
     }
 
     @objc func showSettings(_ sender: Any?) {
+        if canSave { reloadSettings() }
         if settings == nil { settings = SettingsController(app: self, noteID: nil) }
         settings?.reload()
         settings?.showWindow(nil)
@@ -409,18 +482,20 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation
     }
 
     func preferencesChanged(_ preferences: Preferences) {
-        state.preferences = preferences
+        self.preferences = preferences
         refresh()
-        saveSoon()
+        saveSettings()
     }
 
     func requestNotifications(_ enabled: Bool) {
-        guard enabled else { state.preferences.notificationsEnabled = false; saveSoon(); return }
+        guard enabled else { preferences.notificationsEnabled = false; saveSettings(); return }
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert]) { [weak self] granted, error in
             DispatchQueue.main.async {
                 guard let self else { return }
-                self.state.preferences.notificationsEnabled = granted
-                self.saveSoon()
+                // Turned on in settings.json, it is already saved; only write when the answer changes it.
+                let changed = self.preferences.notificationsEnabled != granted
+                self.preferences.notificationsEnabled = granted
+                if changed { self.saveSettings() }
                 self.settings?.reload()
                 if !granted { self.showError(error?.localizedDescription ?? "通知が許可されていません。macOSのシステム設定でCountdownの通知を確認してください。") }
             }
@@ -548,7 +623,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation
         case #selector(pauseActive(_:)):
             guard let active, let note = note(active.id) else { return false }
             item.title = note.pausedRemaining == nil ? "一時停止" : "再開"
-            return note.pausedRemaining != nil || (state.preferences.pauseEnabled && note.canPause && (note.remaining(at: Date()) ?? 0) > 0)
+            return note.pausedRemaining != nil || (preferences.pauseEnabled && note.canPause && (note.remaining(at: Date()) ?? 0) > 0)
         case #selector(stopAutomationActive(_:)):
             return active.flatMap { note($0.id) }.map { $0.isRepeating && !$0.isFinished(at: Date()) } ?? false
         default: return true
