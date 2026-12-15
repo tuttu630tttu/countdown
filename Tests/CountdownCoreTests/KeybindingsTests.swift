@@ -67,12 +67,12 @@ import Foundation
         let json = #"""
         [
           { "key": "cmd+j", "command": "zoom.in" },
-          { "key": "cmd+k", "command": "zoom.in" },
+          { "key": "cmd+l", "command": "zoom.in" },
           { "key": "", "command": "timer.restore" }
         ]
         """#
         let bindings = try Keybindings.decode(Data(json.utf8))
-        #expect(bindings.keys(for: "zoom.in").map(\.description) == ["cmd+j", "cmd+k"])
+        #expect(bindings.keys(for: "zoom.in").map(\.description) == ["cmd+j", "cmd+l"])
         #expect(bindings.keys(for: "timer.restore").isEmpty)
         #expect(bindings.keys(for: "timer.new").map(\.description) == ["cmd+n"])
         #expect(bindings.conflicts.isEmpty)
