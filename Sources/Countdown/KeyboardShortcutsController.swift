@@ -19,7 +19,7 @@ final class KeyboardShortcutsController: NSWindowController, NSTableViewDataSour
 
     init(app: AppController) {
         self.app = app
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 620, height: 560),
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 660, height: 560),
                               styleMask: [.titled, .closable, .resizable, .miniaturizable], backing: .buffered, defer: false)
         window.title = "キーボードショートカット"
         window.contentMinSize = NSSize(width: 520, height: 400)
@@ -44,7 +44,7 @@ final class KeyboardShortcutsController: NSWindowController, NSTableViewDataSour
         introduction.textColor = .secondaryLabelColor
         root.addArrangedSubview(introduction)
 
-        for (id, title, width) in [("title", "操作", 265.0), ("keys", "キー", 130.0), ("command", "JSONでの名前", 160.0)] {
+        for (id, title, width) in [("title", "操作", 265.0), ("keys", "キー", 130.0), ("command", "JSONでの名前", 195.0)] {
             let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier(id))
             column.title = title
             column.width = width
