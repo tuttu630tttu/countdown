@@ -426,14 +426,21 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
 
     /// Field height for its text: one line is the usual 28pt, at most 3 lines are shown.
     static func inputHeight(for field: NSTextField, width: CGFloat, maxLines: Int = 3) -> CGFloat {
-        guard let cell = field.cell?.copy() as? NSCell, let font = field.font, width > 0 else { return 28 }
-        let bounds = NSRect(x: 0, y: 0, width: width, height: .greatestFiniteMagnitude)
-        cell.stringValue = "X"
-        let oneLine = cell.cellSize(forBounds: bounds).height
-        cell.stringValue = field.stringValue.isEmpty ? "X" : field.stringValue
-        let measured = cell.cellSize(forBounds: bounds).height
+        guard let font = field.font, width > 0 else { return 28 }
         let lineHeight = ceil(NSLayoutManager().defaultLineHeight(for: font))
-        let lines = min(maxLines, 1 + max(0, Int(((measured - oneLine) / lineHeight).rounded())))
+        let textHeight: CGFloat
+        if let editor = field.currentEditor() as? NSTextView, let manager = editor.layoutManager,
+           let container = editor.textContainer {
+            // While typing the text lives in the field editor, which has already wrapped it.
+            manager.ensureLayout(for: container)
+            textHeight = manager.usedRect(for: container).height
+        } else {
+            let textWidth = max(1, width - 10) // bezel and text inset
+            textHeight = (field.stringValue as NSString).boundingRect(
+                with: NSSize(width: textWidth, height: .greatestFiniteMagnitude),
+                options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: [.font: font]).height
+        }
+        let lines = min(maxLines, max(1, Int((textHeight / lineHeight).rounded())))
         return 28 + CGFloat(lines - 1) * lineHeight
     }
 
