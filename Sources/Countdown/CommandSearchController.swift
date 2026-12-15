@@ -95,7 +95,7 @@ final class CommandSearchController: NSWindowController, NSSearchFieldDelegate, 
     }
 
     /// While the panel is open, a shortcut pressed here is written into the search (⌘N) instead of running;
-    /// Enter then runs what it found. Return, ⌘Return and Esc keep their own meaning, and ⌘W / ⌘K close the panel.
+    /// Enter then runs what it found. Return, ⌘Return and Esc keep their own meaning, and ⌘K closes the panel.
     private func watchKeys() {
         guard keyMonitor == nil else { return }
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
@@ -103,9 +103,8 @@ final class CommandSearchController: NSWindowController, NSSearchFieldDelegate, 
             if [36, 76, 53].contains(event.keyCode) { return event } // Return, keypad Enter, Esc
             guard let chord = KeyChord(event: event), chord.command || chord.control || chord.option || chord.isFunctionKey
             else { return event }
-            // The keys for closing a window and for this search (⌘W, ⌘K) close the panel instead.
-            let bindings = self.app.keybindings
-            if bindings.keys(for: "window.close").contains(chord) || bindings.keys(for: "help.searchCommands").contains(chord) {
+            // The key that opened the search (⌘K) closes it again; every other key, ⌘W too, is searched for.
+            if self.app.keybindings.keys(for: "help.searchCommands").contains(chord) {
                 self.close()
                 return nil
             }
