@@ -275,7 +275,7 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
         inputField.isBezeled = false
         inputField.isBordered = false
         inputField.drawsBackground = false
-        // Long input wraps (up to 3 visible lines, then scrolls inside); Enter still starts the timer.
+        // Long input wraps and the field grows (see layoutContents); Enter still starts the timer.
         inputField.usesSingleLineMode = false
         inputField.cell?.wraps = true
         inputField.cell?.isScrollable = false
@@ -489,11 +489,6 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
         }
     }
 
-    static func lineHeight(for field: NSTextField) -> CGFloat {
-        guard let font = field.font else { return 20 }
-        return ceil(NSLayoutManager().defaultLineHeight(for: font))
-    }
-
     /// Field height for its text: one line is the usual 28pt, and it grows a line at a time to show all of it.
     static func inputHeight(for field: NSTextField, width: CGFloat, maxLines: Int = 1000) -> CGFloat {
         guard let font = field.font, width > 0 else { return 28 }
@@ -505,7 +500,7 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
             manager.ensureLayout(for: container)
             textHeight = manager.usedRect(for: container).height
         } else {
-            let textWidth = max(1, width - 10) // bezel and text inset
+            let textWidth = max(1, width - 2 * InputField.textInset.width)
             textHeight = (field.stringValue as NSString).boundingRect(
                 with: NSSize(width: textWidth, height: .greatestFiniteMagnitude),
                 options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: [.font: font]).height
