@@ -90,6 +90,8 @@ public struct TimerNote: Codable, Identifiable {
     // Optional fields keep state files created by 0.1 readable.
     public var controlsHidden: Bool?
     public var expandedFrame: WindowFrame?
+    /// Text size of this window (1 = 100%), changed with ⌘+ / ⌘− and ⌃⌘+ / ⌃⌘−.
+    public var textScale: Double?
     public var automation: AutomationRun?
     /// Set while the note runs `every` (or `hourly`), and kept after it ends or is stopped.
     public var repeating: RepeatRun?
@@ -99,6 +101,7 @@ public struct TimerNote: Codable, Identifiable {
     public var hourlyLimit: Int?
 
     public var isCompact: Bool { controlsHidden == true }
+    public var effectiveTextScale: Double { min(Zoom.maximum, max(Zoom.minimum, textScale ?? 1)) }
     /// Relative times pause, also while repeating (`every 30m`). Clock-aligned repeats such as `hourly` do not.
     public var canPause: Bool { automation == nil && specification?.canPause == true }
     public var isRepeating: Bool { automation != nil || repeating?.stopped == false }
