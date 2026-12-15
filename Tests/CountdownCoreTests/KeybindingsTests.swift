@@ -152,3 +152,38 @@ import Foundation
         #expect(try JSONDecoder().decode(TimerNote.self, from: data).effectiveTextScale == Zoom.maximum)
     }
 }
+
+@Suite struct CommandSearchTests {
+    private func ids(_ query: String, _ bindings: Keybindings = Keybindings()) -> [String] {
+        KeyCommand.search(query, in: bindings).map(\.id)
+    }
+
+    @Test func emptyQueryListsEverything() {
+        #expect(ids("") == KeyCommand.all.map(\.id))
+        #expect(ids("   ") == KeyCommand.all.map(\.id))
+    }
+
+    @Test func findsByTitleMenuJSONNameAndKey() {
+        #expect(ids("復元") == ["timer.restore"])
+        #expect(ids("zoom.").sorted() == ["zoom.in", "zoom.out", "zoom.reset"])
+        #expect(ids("⌘N") == ["timer.new"])
+        #expect(ids("cmd+shift+t") == ["timer.restore"])
+        #expect(ids("表示 文字").sorted() == ["text.grow", "text.shrink", "zoom.in", "zoom.out"])
+        #expect(ids("検索") == ["help.searchCommands"])
+        #expect(ids("存在しない操作").isEmpty)
+    }
+
+    @Test func titlesStartingWithTheWordComeFirst() {
+        // 「窓を大きく」「窓を小さく」 start with 窓; 「拡大（窓と文字）」 only contains it.
+        let found = ids("窓")
+        #expect(Array(found.prefix(2)) == ["window.grow", "window.shrink"])
+        #expect(found.contains("zoom.in"))
+    }
+
+    @Test func followsChangedKeys() throws {
+        var bindings = Keybindings()
+        bindings.set([try KeyChord(parsing: "f6")], for: "timer.pause")
+        #expect(ids("f6", bindings) == ["timer.pause"])
+        #expect(ids("⌘K") == ["help.searchCommands"])
+    }
+}

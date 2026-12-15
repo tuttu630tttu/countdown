@@ -165,10 +165,25 @@ public struct KeyCommand: Equatable {
         KeyCommand("view.large", "大きく", "表示"),
         KeyCommand("window.minimize", "最小化", "ウィンドウ", ["cmd+m"]),
         KeyCommand("window.bringAllToFront", "すべてを手前に移動", "ウィンドウ"),
+        KeyCommand("help.searchCommands", "操作を検索…", "ヘルプ", ["cmd+k"]),
         KeyCommand("help.usage", "使い方", "ヘルプ")
     ]
 
     public static func named(_ id: String) -> KeyCommand? { all.first { $0.id == id } }
+
+    /// Commands whose title, menu, JSON name or key contain every word of `query` (any case), titles that start
+    /// with the first word first. An empty query lists everything in menu order.
+    public static func search(_ query: String, in bindings: Keybindings) -> [KeyCommand] {
+        let words = query.lowercased().split(whereSeparator: \.isWhitespace).map(String.init)
+        guard let first = words.first else { return all }
+        let matches = all.filter { command in
+            let keys = bindings.keys(for: command.id).flatMap { [$0.description, $0.symbol.lowercased()] }
+            let haystack = ([command.title, command.group, command.id] + keys).map { $0.lowercased() }
+            return words.allSatisfy { word in haystack.contains { $0.contains(word) } }
+        }
+        let leading = matches.filter { $0.title.lowercased().hasPrefix(first) }
+        return leading + matches.filter { !$0.title.lowercased().hasPrefix(first) }
+    }
 }
 
 /// keybindings.json: a list of `{ "key": "cmd+;", "command": "zoom.in" }`, like VS Code.

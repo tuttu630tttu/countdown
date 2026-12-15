@@ -155,6 +155,13 @@ final class KeyboardShortcutsController: NSWindowController, NSTableViewDataSour
         updateButtons()
     }
 
+    func beginRecording(_ id: String) {
+        guard let row = KeyCommand.all.firstIndex(where: { $0.id == id }) else { return }
+        table.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+        table.scrollRowToVisible(row)
+        startRecording()
+    }
+
     @objc private func startRecording() {
         guard let command = selectedCommand else { return }
         stopRecording()

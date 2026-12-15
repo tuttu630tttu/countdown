@@ -9,6 +9,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation
     private var appearanceWindows: [UUID: SettingsController] = [:]
     private var automationWindow: AutomationSettingsController?
     private var keyboardWindow: KeyboardShortcutsController?
+    private var commandSearch: CommandSearchController?
     private(set) var keybindings = Keybindings()
     private(set) var keybindingError: String?
     private var keybindingData: Data?
@@ -123,12 +124,46 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation
         makeMenus()
     }
 
-    @objc func showKeyboardShortcuts(_ sender: Any?) {
+    @objc func showKeyboardShortcuts(_ sender: Any?) { showKeyboardShortcuts(sender, recording: nil) }
+
+    /// With `recording`, selects that action and waits for its new key.
+    func showKeyboardShortcuts(_ sender: Any?, recording id: String?) {
         reloadKeybindings()
         if keyboardWindow == nil { keyboardWindow = KeyboardShortcutsController(app: self) }
         keyboardWindow?.reload()
         keyboardWindow?.showWindow(nil)
         keyboardWindow?.window?.makeKeyAndOrderFront(nil)
+        if let id { keyboardWindow?.beginRecording(id) }
+    }
+
+    @objc func searchCommands(_ sender: Any?) {
+        if commandSearch == nil { commandSearch = CommandSearchController(app: self) }
+        commandSearch?.present()
+    }
+
+    /// The menu item that runs a command; menus are rebuilt when keys change, so look it up each time.
+    private func menuItem(for id: String) -> NSMenuItem? {
+        func find(in menu: NSMenu) -> NSMenuItem? {
+            for item in menu.items {
+                if item.identifier?.rawValue == id { return item }
+                if let submenu = item.submenu, let found = find(in: submenu) { return found }
+            }
+            return nil
+        }
+        return NSApp.mainMenu.flatMap(find(in:))
+    }
+
+    func canPerform(_ id: String) -> Bool {
+        guard let item = menuItem(for: id), let menu = item.menu else { return false }
+        menu.update()
+        return item.isEnabled
+    }
+
+    /// Runs a command as if its menu item was chosen. False when it can't run now, e.g. with no timer open.
+    @discardableResult func perform(_ id: String) -> Bool {
+        guard canPerform(id), let item = menuItem(for: id), let menu = item.menu else { return false }
+        menu.performActionForItem(at: menu.index(of: item))
+        return true
     }
 
     func reloadAutomations() {
@@ -486,6 +521,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation
             + "\(key("window.grow")) / \(key("window.shrink")) 窓だけ　\(key("text.grow")) / \(key("text.shrink")) 文字だけ\n"
             + "\(key("window.minimize")) 最小化　\(key("app.hide")) アプリを隠す\n"
             + "\(key("app.settings")) 設定　\(key("app.quit")) 保存して終了\n"
+            + "\(key("help.searchCommands")) 操作を検索して実行\n"
             + "キーは「キーボードショートカット…」で変更できます。"
     }
 
@@ -532,6 +568,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation
             let keys = KeyCommand.named(id) == nil ? [] : keybindings.keys(for: id)
             let item = NSMenuItem(title: title ?? KeyCommand.named(id)?.title ?? id, action: action, keyEquivalent: "")
             item.target = target
+            if !id.isEmpty { item.identifier = NSUserInterfaceItemIdentifier(id) }
             if let first = keys.first { first.apply(to: item) }
             menu.addItem(item)
             // Other keys for the same command (⌘= and ⌘; for ⌘+) are hidden items that still answer their key.
@@ -597,6 +634,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation
         add(windows, "window.minimize", #selector(miniaturizeActive(_:)), target: self)
         add(windows, "window.bringAllToFront", #selector(NSApplication.arrangeInFront(_:)), target: NSApp)
         let help = section("ヘルプ")
+        add(help, "help.searchCommands", #selector(searchCommands(_:)), target: self)
         add(help, "help.usage", #selector(showHelp(_:)), target: self)
         NSApp.mainMenu = main
         NSApp.windowsMenu = windows
