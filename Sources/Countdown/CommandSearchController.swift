@@ -58,6 +58,13 @@ final class CommandSearchController: NSWindowController, NSSearchFieldDelegate, 
         stack.spacing = 8
         stack.translatesAutoresizingMaskIntoConstraints = false
         panel.contentView!.addSubview(stack)
+        // ⌘Enter reaches the field editor only as noop:, so catch it as a key equivalent first.
+        let changeKeyButton = NSButton(title: "", target: self, action: #selector(changeKey))
+        changeKeyButton.keyEquivalent = "\r"
+        changeKeyButton.keyEquivalentModifierMask = .command
+        changeKeyButton.frame = .zero // not isHidden: hidden buttons ignore their key equivalent
+        changeKeyButton.setAccessibilityElement(false)
+        panel.contentView!.addSubview(changeKeyButton)
         NSLayoutConstraint.activate([
             stack.leadingAnchor.constraint(equalTo: panel.contentView!.leadingAnchor, constant: 14),
             stack.trailingAnchor.constraint(equalTo: panel.contentView!.trailingAnchor, constant: -14),
@@ -129,7 +136,7 @@ final class CommandSearchController: NSWindowController, NSSearchFieldDelegate, 
         }
     }
 
-    private func changeKey() {
+    @objc private func changeKey() {
         guard let command = selected else { NSSound.beep(); return }
         close()
         app.showKeyboardShortcuts(nil, recording: command.id)
