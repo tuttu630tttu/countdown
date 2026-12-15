@@ -171,8 +171,9 @@ public struct KeyCommand: Equatable {
 
     public static func named(_ id: String) -> KeyCommand? { all.first { $0.id == id } }
 
-    /// Commands whose title, menu, JSON name or key contain every word of `query` (any case), titles that start
-    /// with the first word first. An empty query lists everything in menu order.
+    /// Commands whose title, menu, JSON name or key contain every word of `query` (any case). Commands whose key
+    /// is exactly the query (⌘N) come first, then titles that start with the first word. An empty query lists
+    /// everything in menu order.
     public static func search(_ query: String, in bindings: Keybindings) -> [KeyCommand] {
         let words = query.lowercased().split(whereSeparator: \.isWhitespace).map(String.init)
         guard let first = words.first else { return all }
@@ -181,8 +182,13 @@ public struct KeyCommand: Equatable {
             let haystack = ([command.title, command.group, command.id] + keys).map { $0.lowercased() }
             return words.allSatisfy { word in haystack.contains { $0.contains(word) } }
         }
-        let leading = matches.filter { $0.title.lowercased().hasPrefix(first) }
-        return leading + matches.filter { !$0.title.lowercased().hasPrefix(first) }
+        let whole = query.trimmingCharacters(in: .whitespaces).lowercased()
+        func rank(_ command: KeyCommand) -> Int {
+            if bindings.keys(for: command.id).contains(where: { $0.symbol.lowercased() == whole || $0.description == whole }) { return 0 }
+            return command.title.lowercased().hasPrefix(first) ? 1 : 2
+        }
+        // Sorting by rank alone keeps menu order inside each rank.
+        return matches.enumerated().sorted { (rank($0.element), $0.offset) < (rank($1.element), $1.offset) }.map(\.element)
     }
 }
 

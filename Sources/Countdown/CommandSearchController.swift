@@ -9,6 +9,7 @@ final class CommandSearchController: NSWindowController, NSSearchFieldDelegate, 
     private let table = NSTableView()
     private let footer = NSTextField(labelWithString: "")
     private var results: [KeyCommand] = KeyCommand.all
+    private var keyMonitor: Any?
 
     init(app: AppController) {
         self.app = app
@@ -50,7 +51,7 @@ final class CommandSearchController: NSWindowController, NSSearchFieldDelegate, 
 
         footer.font = .systemFont(ofSize: 11)
         footer.textColor = .secondaryLabelColor
-        footer.stringValue = "↑↓で選択 · Enterで実行 · ⌘Enterでキーを変更 · Escで閉じる"
+        footer.stringValue = "キーを押すとそのキーで検索 · Enterで実行 · ⌘Enterでキー変更 · Escで閉じる"
 
         let stack = NSStackView(views: [field, scroll, footer])
         stack.orientation = .vertical
@@ -90,7 +91,31 @@ final class CommandSearchController: NSWindowController, NSSearchFieldDelegate, 
         showWindow(nil)
         window?.makeKeyAndOrderFront(nil)
         window?.makeFirstResponder(field)
+        watchKeys()
     }
+
+    /// While the panel is open, a shortcut pressed here is written into the search (⌘N) instead of running;
+    /// Enter then runs what it found. Return, ⌘Return and Esc keep their own meaning.
+    private func watchKeys() {
+        guard keyMonitor == nil else { return }
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self, let window = self.window, window.isKeyWindow, event.window === window else { return event }
+            if [36, 76, 53].contains(event.keyCode) { return event } // Return, keypad Enter, Esc
+            guard let chord = KeyChord(event: event), chord.command || chord.control || chord.option || chord.isFunctionKey
+            else { return event }
+            self.field.stringValue = chord.symbol
+            (self.field.currentEditor() as? NSTextView)?.setSelectedRange(NSRange(location: (chord.symbol as NSString).length, length: 0))
+            self.filter()
+            return nil
+        }
+    }
+
+    private func stopWatchingKeys() {
+        if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
+        keyMonitor = nil
+    }
+
+    func windowWillClose(_ notification: Notification) { stopWatchingKeys() }
 
     private func filter() {
         results = KeyCommand.search(field.stringValue, in: app.keybindings)
@@ -100,7 +125,7 @@ final class CommandSearchController: NSWindowController, NSSearchFieldDelegate, 
             table.scrollRowToVisible(0)
         }
         footer.stringValue = results.isEmpty ? "見つかりません"
-            : "↑↓で選択 · Enterで実行 · ⌘Enterでキーを変更 · Escで閉じる"
+            : "キーを押すとそのキーで検索 · Enterで実行 · ⌘Enterでキー変更 · Escで閉じる"
     }
 
     func controlTextDidChange(_ notification: Notification) { filter() }
@@ -142,7 +167,7 @@ final class CommandSearchController: NSWindowController, NSSearchFieldDelegate, 
         app.showKeyboardShortcuts(nil, recording: command.id)
     }
 
-    func windowDidResignKey(_ notification: Notification) { close() }
+    func windowDidResignKey(_ notification: Notification) { stopWatchingKeys(); close() }
 
     func numberOfRows(in tableView: NSTableView) -> Int { results.count }
 

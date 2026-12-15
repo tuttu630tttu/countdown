@@ -180,6 +180,13 @@ import Foundation
         #expect(found.contains("zoom.in"))
     }
 
+    @Test func exactKeyComesFirst() {
+        // ⌘- is also inside ⌥⌘- and ⌃⌘-; the action on ⌘- itself leads.
+        let found = ids("⌘-")
+        #expect(found.first == "zoom.out")
+        #expect(Set(found) == ["zoom.out", "window.shrink", "text.shrink"])
+    }
+
     @Test func followsChangedKeys() throws {
         var bindings = Keybindings()
         bindings.set([try KeyChord(parsing: "f6")], for: "timer.pause")
