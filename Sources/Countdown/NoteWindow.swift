@@ -424,8 +424,8 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
         }
     }
 
-    /// Field height for its text: one line is the usual 28pt, at most 3 lines are shown.
-    static func inputHeight(for field: NSTextField, width: CGFloat, maxLines: Int = 3) -> CGFloat {
+    /// Field height for its text: one line is the usual 28pt, and it grows a line at a time to show all of it.
+    static func inputHeight(for field: NSTextField, width: CGFloat, maxLines: Int = 1000) -> CGFloat {
         guard let font = field.font, width > 0 else { return 28 }
         let lineHeight = ceil(NSLayoutManager().defaultLineHeight(for: font))
         let textHeight: CGFloat
@@ -445,12 +445,15 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
     }
 
     /// How much taller than its own size the window must be so the input doesn't run into the hint below it.
-    /// Two lines fit the default window; the third line stretches it.
+    /// Two lines fit the default window; from the third line on it stretches, as far as the screen allows
+    /// (past that the input scrolls inside).
     private func growthNeeded(inputHeight: CGFloat) -> CGFloat {
-        guard app.note(id)?.isCompact != true, !inputField.isHidden, window?.inLiveResize != true else { return 0 }
+        guard let window, app.note(id)?.isCompact != true, !inputField.isHidden, !window.inLiveResize else { return 0 }
         let baseHeight = surface.bounds.height - inputGrowth
         // input top (65) + input + gap (4) + hint and buttons below (70)
-        return max(0, 65 + inputHeight + 4 + 70 - baseHeight)
+        let wanted = max(0, 65 + inputHeight + 4 + 70 - baseHeight)
+        guard let screen = window.screen?.visibleFrame else { return wanted }
+        return min(wanted, max(0, screen.height - (window.frame.height - inputGrowth)))
     }
 
     private func fitWindowToInput() {
