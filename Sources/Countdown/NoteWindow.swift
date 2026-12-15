@@ -406,13 +406,16 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
         }
         labelField.frame = NSRect(x: 16, y: 32, width: w - 32, height: 22)
         let inputHeight = inputField.isHidden ? 28 : Self.inputHeight(for: inputField, width: w - 86)
-        let oldInputHeight = inputField.frame.height
         inputField.frame = NSRect(x: 16, y: 65, width: w - 86, height: inputHeight)
-        if inputHeight != oldInputHeight, let editor = inputField.currentEditor() as? NSTextView,
-           let clip = editor.superview as? NSClipView {
-            // AppKit doesn't resize the text being typed when the field grows; give its clip view the new height too.
-            clip.frame.size.height = max(1, clip.frame.height + inputHeight - oldInputHeight)
-            editor.scrollRangeToVisible(editor.selectedRange())
+        if let editor = inputField.currentEditor() as? NSTextView, let clip = editor.superview as? NSClipView {
+            // While typing, AppKit keeps the text's clip view at its old height and only re-centres it when the field
+            // grows, so a long command still showed one or two lines. Stretch it over the whole field, below the bezel.
+            let inset = (28 - Self.lineHeight(for: inputField)) / 2
+            let wanted = NSRect(x: clip.frame.minX, y: inset, width: clip.frame.width, height: max(1, inputHeight - 2 * inset))
+            if clip.frame != wanted {
+                clip.frame = wanted
+                editor.scrollRangeToVisible(editor.selectedRange())
+            }
         }
         start.frame = NSRect(x: w - 66, y: 65, width: 52, height: 28)
         value.frame = NSRect(x: 12, y: 56, width: w - 24, height: max(32, h - 128))
@@ -429,6 +432,11 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
             // Resizing the window inside a layout pass re-enters layout; do it right after.
             DispatchQueue.main.async { [weak self] in self?.fitWindowToInput() }
         }
+    }
+
+    static func lineHeight(for field: NSTextField) -> CGFloat {
+        guard let font = field.font else { return 20 }
+        return ceil(NSLayoutManager().defaultLineHeight(for: font))
     }
 
     /// Field height for its text: one line is the usual 28pt, and it grows a line at a time to show all of it.
