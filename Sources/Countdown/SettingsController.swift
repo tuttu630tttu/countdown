@@ -10,6 +10,7 @@ final class SettingsController: NSWindowController {
     private let floating = NSButton(checkboxWithTitle: "最前面に表示", target: nil, action: nil)
     private let displayMode = NSPopUpButton()
     private let doubleClickAction = NSPopUpButton()
+    private let longInput = NSPopUpButton()
     private let pause = NSButton(checkboxWithTitle: "相対時間の一時停止を有効にする", target: nil, action: nil)
     private let sound = NSButton(checkboxWithTitle: "終了時に短い音を鳴らす", target: nil, action: nil)
     private let notifications = NSButton(checkboxWithTitle: "終了時にシステム通知を出す", target: nil, action: nil)
@@ -18,7 +19,7 @@ final class SettingsController: NSWindowController {
     init(app: AppController, noteID: UUID?) {
         self.app = app
         self.noteID = noteID
-        let height: CGFloat = noteID == nil ? 564 : 206
+        let height: CGFloat = noteID == nil ? 600 : 206
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 370, height: height),
             styleMask: [.titled, .closable], backing: .buffered, defer: false)
         window.title = noteID == nil ? "設定" : "このタイマーの外観"
@@ -64,6 +65,12 @@ final class SettingsController: NSWindowController {
             let clickRow = NSStackView(views: [NSTextField(labelWithString: "小窓の操作"), doubleClickAction])
             clickRow.spacing = 12
             stack.addArrangedSubview(clickRow)
+            longInput.addItems(withTitles: LongInputStyle.allCases.map(\.title))
+            longInput.setAccessibilityLabel("長い入力の表示")
+            longInput.toolTip = "入力が1行に入りきらないとき、窓を下に伸ばすか、窓の大きさはそのままで下のヒントやボタンの上に重ねるか。"
+            let longInputRow = NSStackView(views: [NSTextField(labelWithString: "長い入力"), longInput])
+            longInputRow.spacing = 12
+            stack.addArrangedSubview(longInputRow)
             for control in [pause, sound, notifications, confetti] { stack.addArrangedSubview(control) }
             let footer = NSTextField(wrappingLabelWithString: "音・通知・紙吹雪は初期OFFです。\nスリープ中に終了した場合は、復帰後の終了表示のみ。")
             footer.font = .systemFont(ofSize: 11)
@@ -73,7 +80,7 @@ final class SettingsController: NSWindowController {
             automations.bezelStyle = .rounded
             stack.addArrangedSubview(automations)
         }
-        for control in [colors, opacity, floating, displayMode, doubleClickAction, pause, sound, notifications, confetti] as [NSControl] {
+        for control in [colors, opacity, floating, displayMode, doubleClickAction, longInput, pause, sound, notifications, confetti] as [NSControl] {
             control.target = self
             control.action = #selector(changed(_:))
         }
@@ -95,6 +102,7 @@ final class SettingsController: NSWindowController {
         if noteID == nil {
             displayMode.selectItem(at: TimeDisplayMode.allCases.firstIndex(of: prefs.effectiveDisplayMode) ?? 0)
             doubleClickAction.selectItem(at: CompactDoubleClickAction.allCases.firstIndex(of: prefs.effectiveCompactDoubleClickAction) ?? 0)
+            longInput.selectItem(at: LongInputStyle.allCases.firstIndex(of: prefs.effectiveLongInputStyle) ?? 0)
         }
         pause.state = prefs.pauseEnabled ? .on : .off
         sound.state = prefs.soundEnabled ? .on : .off
@@ -117,6 +125,7 @@ final class SettingsController: NSWindowController {
             prefs.displayMode = TimeDisplayMode.allCases[max(0, displayMode.indexOfSelectedItem)]
             prefs.showSeconds = prefs.displayMode == .seconds
             prefs.compactDoubleClickAction = CompactDoubleClickAction.allCases[max(0, doubleClickAction.indexOfSelectedItem)]
+            prefs.longInputStyle = LongInputStyle.allCases[max(0, longInput.indexOfSelectedItem)]
             prefs.pauseEnabled = pause.state == .on
             prefs.soundEnabled = sound.state == .on
             prefs.confettiEnabled = confetti.state == .on

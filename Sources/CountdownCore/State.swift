@@ -38,6 +38,21 @@ public enum CompactDoubleClickAction: String, Codable, CaseIterable {
     }
 }
 
+/// How a command too long for one line is shown while typing.
+public enum LongInputStyle: String, Codable, CaseIterable {
+    /// The input wraps and the window stretches downward to show all of it, then shrinks back.
+    case growWindow
+    /// The input wraps over the hint and buttons below it; the window keeps its size.
+    case overlay
+
+    public var title: String {
+        switch self {
+        case .growWindow: return "窓ごと伸ばす"
+        case .overlay: return "窓の中で重ねて伸ばす"
+        }
+    }
+}
+
 public struct Preferences: Codable {
     public var appearance = Appearance()
     public var showSeconds = false
@@ -45,6 +60,8 @@ public struct Preferences: Codable {
     public var effectiveDisplayMode: TimeDisplayMode { displayMode ?? (showSeconds ? .seconds : .minutes) }
     public var compactDoubleClickAction: CompactDoubleClickAction?
     public var effectiveCompactDoubleClickAction: CompactDoubleClickAction { compactDoubleClickAction ?? .clickedArea }
+    public var longInputStyle: LongInputStyle?
+    public var effectiveLongInputStyle: LongInputStyle { longInputStyle ?? .growWindow }
     public var pauseEnabled = false
     public var soundEnabled = false
     public var notificationsEnabled = false
