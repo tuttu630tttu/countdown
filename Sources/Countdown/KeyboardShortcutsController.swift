@@ -158,8 +158,12 @@ final class KeyboardShortcutsController: NSWindowController, NSTableViewDataSour
     func beginRecording(_ id: String) {
         guard let row = KeyCommand.all.firstIndex(where: { $0.id == id }) else { return }
         table.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
-        table.scrollRowToVisible(row)
         startRecording()
+        // A window that has just opened isn't laid out yet; scroll once it is, so the whole row shows.
+        DispatchQueue.main.async { [weak self] in
+            self?.window?.layoutIfNeeded()
+            self?.table.scrollRowToVisible(row)
+        }
     }
 
     @objc private func startRecording() {
