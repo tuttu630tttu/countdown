@@ -471,7 +471,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation
     @objc private func controlsActive(_ sender: Any?) { active?.toggleControls() }
     @objc private func pauseActive(_ sender: Any?) { active?.togglePause() }
     @objc private func stopAutomationActive(_ sender: Any?) { if let active { stopAutomation(active.id) } }
-    private var commandWindow: NSWindow? { NSApp.keyWindow ?? active?.window }
+    private var commandWindow: NSWindow? { NSApp.keyWindow.flatMap { $0 === commandSearch?.window ? nil : $0 } ?? active?.window }
 
     @objc private func closeKeyWindow(_ sender: Any?) {
         guard NSApp.modalWindow == nil, let window = commandWindow,
