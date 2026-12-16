@@ -5,7 +5,7 @@ public enum TimeInputError: Error, LocalizedError {
 
     public var errorDescription: String? {
         switch self {
-        case .invalid: return "17:45、1745、17、3m、:00 または every 30m・hourly の形式で入力してください。"
+        case .invalid: return "17:45・3m・every 30m などの形式で入力してください。help で書き方を表示します。"
         case .tooLong: return "時間の長さは365日以内で指定してください。"
         case .pastDate: return "指定した日時は過ぎています。終了日時を指定し直してください。"
         }

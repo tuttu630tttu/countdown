@@ -16,6 +16,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation
     private var automationWindow: AutomationSettingsController?
     private var keyboardWindow: KeyboardShortcutsController?
     private var commandSearch: CommandSearchController?
+    private var helpWindow: HelpWindowController?
     private(set) var keybindings = Keybindings()
     private(set) var keybindingError: String?
     private var keybindingData: Data?
@@ -331,26 +332,32 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation
         saveSoon()
     }
 
-    func start(_ id: UUID, raw: String) throws {
+    /// Starts what `raw` asks for. Returns false when nothing started: `help` opened the usage window instead.
+    @discardableResult
+    func start(_ id: UUID, raw: String) throws -> Bool {
         reloadAutomations()
         let request = try TimerRequest.resolve(raw, previous: state.previous, library: automations)
         switch request {
+        case .help(let topic):
+            showUsage(topic, activate: false)
+            return false
         case .timer(let input, let spec): try start(id, input: input, specification: spec)
         case .repeating(let repeatRequest):
-            guard let index = state.open.firstIndex(where: { $0.id == id }) else { return }
+            guard let index = state.open.firstIndex(where: { $0.id == id }) else { return false }
             let order = state.sequence + 1
             try state.open[index].start(repeating: repeatRequest, now: Date(), order: order)
             state.sequence = order
             saveSoon()
             refresh()
         case .automation(let definition):
-            guard let index = state.open.firstIndex(where: { $0.id == id }) else { return }
+            guard let index = state.open.firstIndex(where: { $0.id == id }) else { return false }
             let order = state.sequence + 1
             try state.open[index].start(automation: definition, now: Date(), order: order)
             state.sequence = order
             saveSoon()
             refresh()
         }
+        return true
     }
 
     private func start(_ id: UUID, input: String, specification: TimeSpecification) throws {
@@ -592,15 +599,18 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation
     @objc private func growText(_ sender: Any?) { active?.zoom(.text, 1) }
     @objc private func shrinkText(_ sender: Any?) { active?.zoom(.text, -1) }
 
-    @objc private func showHelp(_ sender: Any?) {
-        let alert = NSAlert()
-        alert.messageText = "時間の付箋を置く"
-        alert.informativeText = "17:45 / 1745 / 17 / 9:5:3 → 次に来るその時刻\n3m / 1h30m / 90s → 今からその長さ\n:00 / :30 → 次に来るその分\nevery 30m / every 12:00 → 終わるたびに繰り返す（-c 3 で3回）\nhourly → 毎時ちょうど（every :00 と同じ）\n保存したオートメーション名 → 区間を順番に実行\n名前の候補は↑↓とEnterで選択\n⌘, の「オートメーションを作成・管理…」で編集\n\n空欄でEnter → 前回の指定を再利用\nラベル欄でTab → 時間入力へ切り替え\nラベル欄でEnter → 未開始・終了後は時間入力／実行中は編集終了\n数字をダブルクリック → 時間を変更\nカレンダーボタン → 終了日時を指定\nスライダーボタン → この窓の外観\n\n\(shortcutHelp)\n\n設定で表示を分・時:分:秒・自動から選べます。\n小窓でもラベルがあれば表示します。\n小窓のダブルクリック動作は設定で選べます。\n最小化やスリープでも時間は進みます。\n\n閉じた窓は直近30件まで復元できます。\n閉じた窓は通知せず、復元時に元の締切から表示します。"
-        alert.addButton(withTitle: "OK")
-        alert.runModal()
+    @objc private func showHelp(_ sender: Any?) { showUsage(nil, activate: true) }
+
+    /// Opens the usage window at `topic` (`help every`), or at the top.
+    /// From a timer's input it does not take the keyboard, so typing can go on in the timer.
+    func showUsage(_ topic: HelpTopic?, activate: Bool) {
+        if helpWindow == nil { helpWindow = HelpWindowController(app: self) }
+        reloadKeybindings()
+        helpWindow?.present(topic, activate: activate)
     }
 
-    private var shortcutHelp: String {
+    /// The keyboard topic of the usage window, with the current keys.
+    var shortcutHelp: String {
         func key(_ id: String) -> String { keybindings.keys(for: id).first?.symbol ?? "なし" }
         return "\(key("timer.new")) 新規　\(key("window.close")) 閉じる　\(key("timer.restore")) 復元\n"
             + "\(key("view.toggleControls")) 操作UIの表示切り替え\n"

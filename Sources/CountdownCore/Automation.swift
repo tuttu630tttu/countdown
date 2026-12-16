@@ -244,6 +244,8 @@ public enum TimerRequest {
     case automation(AutomationDefinition)
     /// `every 30m -c 3`, or `hourly` as `every :00`.
     case repeating(RepeatRequest)
+    /// `help` or `help every`: open the usage window, at the topic when one is given.
+    case help(HelpTopic?)
 
     public static func resolve(_ raw: String, previous: TimerNote?, library: AutomationLibrary) throws -> Self {
         let input = raw.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -263,6 +265,7 @@ public enum TimerRequest {
             return .timer(input: input, specification: spec)
         }
         let line = try CommandInput.parse(input)
+        if line.command == .help { return .help(try HelpTopic.resolve(line.object)) }
         if line.command != nil {
             if library.named(line.object) != nil { throw RepeatInputError.automationNotSupported }
             return .repeating(try RepeatRequest.parse(line))
