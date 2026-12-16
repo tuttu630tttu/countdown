@@ -207,7 +207,8 @@ final class SettingsController: NSWindowController, NSTextFieldDelegate {
         do {
             let format = try TimeFormat(pattern)
             let samples: [(String, TimeInterval)] = [("1時間5分9秒", 3909), ("2分30秒", 150), ("1日2時間", 93600)]
-            timeFormatStatus.stringValue = "見え方: " + samples.map { "\($0.0) → \(format.text(seconds: $0.1))" }.joined(separator: "、")
+            // One sample per line, so a line never breaks inside a time.
+            timeFormatStatus.stringValue = "見え方:\n" + samples.map { "　\($0.0) → \(format.text(seconds: $0.1))" }.joined(separator: "\n")
             timeFormatStatus.textColor = .secondaryLabelColor
         } catch {
             timeFormatStatus.stringValue = ((error as? SettingsError)?.message ?? "\(error)") + "\n直すまで、今までの表示のままです。"
