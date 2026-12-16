@@ -126,6 +126,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation
         } catch {
             settingsError = error.localizedDescription
             settings?.reload()
+            settings?.showAdvanced() // where the mistake is explained
             showSettingsProblem()
         }
     }

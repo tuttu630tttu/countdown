@@ -17,11 +17,14 @@ final class SettingsController: NSWindowController {
     private let notifications = NSButton(checkboxWithTitle: "終了時にシステム通知を出す", target: nil, action: nil)
     private let confetti = NSButton(checkboxWithTitle: "終了時に窓の中へ紙吹雪を出す", target: nil, action: nil)
     private let fileStatus = NSTextField(wrappingLabelWithString: "")
+    private let tabs = NSSegmentedControl()
+    private weak var general: NSStackView?
+    private let advanced = NSStackView()
 
     init(app: AppController, noteID: UUID?) {
         self.app = app
         self.noteID = noteID
-        let height: CGFloat = noteID == nil ? 740 : 206
+        let height: CGFloat = noteID == nil ? 520 : 206
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 370, height: height),
             styleMask: [.titled, .closable], backing: .buffered, defer: false)
         window.title = noteID == nil ? "設定" : "このタイマーの外観"
@@ -33,12 +36,6 @@ final class SettingsController: NSWindowController {
         stack.alignment = .leading
         stack.spacing = 14
         stack.translatesAutoresizingMaskIntoConstraints = false
-        window.contentView!.addSubview(stack)
-        NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: window.contentView!.leadingAnchor, constant: 24),
-            stack.trailingAnchor.constraint(equalTo: window.contentView!.trailingAnchor, constant: -24),
-            stack.topAnchor.constraint(equalTo: window.contentView!.topAnchor, constant: 24)
-        ])
         let title = NSTextField(labelWithString: noteID == nil ? "新しいタイマーの初期設定" : "この窓だけに適用")
         title.font = .systemFont(ofSize: 13, weight: .semibold)
         stack.addArrangedSubview(title)
@@ -53,6 +50,7 @@ final class SettingsController: NSWindowController {
         stack.addArrangedSubview(opacityRow)
         stack.addArrangedSubview(floating)
         if noteID == nil {
+            // 一般: what most people change. 詳細: behaviour left to taste, and the settings file.
             let heading = NSTextField(labelWithString: "すべてのタイマーに適用")
             heading.font = .systemFont(ofSize: 13, weight: .semibold)
             stack.addArrangedSubview(heading)
@@ -61,19 +59,7 @@ final class SettingsController: NSWindowController {
             let displayRow = NSStackView(views: [NSTextField(labelWithString: "残り時間の表示"), displayMode])
             displayRow.spacing = 16
             stack.addArrangedSubview(displayRow)
-            doubleClickAction.addItems(withTitles: CompactDoubleClickAction.allCases.map(\.title))
-            doubleClickAction.setAccessibilityLabel("小窓のダブルクリック動作")
-            doubleClickAction.toolTip = "オートメーションの実行中はラベルが自動更新されるため、時間の編集を開きます。"
-            let clickRow = NSStackView(views: [NSTextField(labelWithString: "小窓の操作"), doubleClickAction])
-            clickRow.spacing = 12
-            stack.addArrangedSubview(clickRow)
-            longInput.addItems(withTitles: LongInputStyle.allCases.map(\.title))
-            longInput.setAccessibilityLabel("長い入力の表示")
-            longInput.toolTip = "入力が1行に入りきらないとき、窓を下に伸ばすか、窓の大きさはそのままで下のヒントやボタンの上に重ねるか。"
-            let longInputRow = NSStackView(views: [NSTextField(labelWithString: "長い入力"), longInput])
-            longInputRow.spacing = 12
-            stack.addArrangedSubview(longInputRow)
-            for control in [pause, sound, notifications, confetti] { stack.addArrangedSubview(control) }
+            for control in [sound, notifications, confetti] { stack.addArrangedSubview(control) }
             let footer = NSTextField(wrappingLabelWithString: "音・通知・紙吹雪は初期OFFです。\nスリープ中に終了した場合は、復帰後の終了表示のみ。")
             footer.font = .systemFont(ofSize: 11)
             footer.textColor = .secondaryLabelColor
@@ -84,17 +70,69 @@ final class SettingsController: NSWindowController {
             keyboard.bezelStyle = .rounded
             stack.addArrangedSubview(automations)
             stack.addArrangedSubview(keyboard)
+
+            advanced.orientation = .vertical
+            advanced.alignment = .leading
+            advanced.spacing = 14
+            let advancedHeading = NSTextField(labelWithString: "好みで変える細かい設定")
+            advancedHeading.font = .systemFont(ofSize: 13, weight: .semibold)
+            advanced.addArrangedSubview(advancedHeading)
+            advanced.addArrangedSubview(pause)
+            doubleClickAction.addItems(withTitles: CompactDoubleClickAction.allCases.map(\.title))
+            doubleClickAction.setAccessibilityLabel("小窓のダブルクリック動作")
+            doubleClickAction.toolTip = "オートメーションの実行中はラベルが自動更新されるため、時間の編集を開きます。"
+            let clickRow = NSStackView(views: [NSTextField(labelWithString: "小窓の操作"), doubleClickAction])
+            clickRow.spacing = 12
+            advanced.addArrangedSubview(clickRow)
+            longInput.addItems(withTitles: LongInputStyle.allCases.map(\.title))
+            longInput.setAccessibilityLabel("長い入力の表示")
+            longInput.toolTip = "入力が1行に入りきらないとき、窓を下に伸ばすか、窓の大きさはそのままで下のヒントやボタンの上に重ねるか。"
+            let longInputRow = NSStackView(views: [NSTextField(labelWithString: "長い入力"), longInput])
+            longInputRow.spacing = 12
+            advanced.addArrangedSubview(longInputRow)
+            let fileHeading = NSTextField(labelWithString: "設定ファイル")
+            fileHeading.font = .systemFont(ofSize: 13, weight: .semibold)
+            advanced.addArrangedSubview(fileHeading)
             let openFile = NSButton(title: "settings.json を開く", target: self, action: #selector(openJSON))
             openFile.bezelStyle = .rounded
             openFile.toolTip = "ファイルを直接編集できます。保存してCountdownに戻ると反映されます。"
-            stack.addArrangedSubview(openFile)
+            advanced.addArrangedSubview(openFile)
             fileStatus.font = .systemFont(ofSize: 11)
             fileStatus.preferredMaxLayoutWidth = 322
-            stack.addArrangedSubview(fileStatus)
-            // The window takes the height of its contents, so a long path in the last line still fits.
+            advanced.addArrangedSubview(fileStatus)
+
+            tabs.segmentCount = 2
+            tabs.setLabel("一般", forSegment: 0)
+            tabs.setLabel("詳細", forSegment: 1)
+            tabs.trackingMode = .selectOne
+            tabs.selectedSegment = 0
+            tabs.target = self
+            tabs.action = #selector(switchTab)
+            tabs.setAccessibilityLabel("設定の種類")
+            let root = NSStackView(views: [tabs, stack, advanced])
+            root.orientation = .vertical
+            root.alignment = .centerX
+            root.spacing = 18
+            root.translatesAutoresizingMaskIntoConstraints = false
+            window.contentView!.addSubview(root)
+            // The window takes the height of the shown tab, so a long path in the last line still fits.
             NSLayoutConstraint.activate([
                 window.contentView!.widthAnchor.constraint(equalToConstant: 370),
-                stack.bottomAnchor.constraint(equalTo: window.contentView!.bottomAnchor, constant: -24)
+                root.leadingAnchor.constraint(equalTo: window.contentView!.leadingAnchor, constant: 24),
+                root.trailingAnchor.constraint(equalTo: window.contentView!.trailingAnchor, constant: -24),
+                root.topAnchor.constraint(equalTo: window.contentView!.topAnchor, constant: 16),
+                root.bottomAnchor.constraint(equalTo: window.contentView!.bottomAnchor, constant: -24),
+                stack.widthAnchor.constraint(equalTo: root.widthAnchor),
+                advanced.widthAnchor.constraint(equalTo: root.widthAnchor)
+            ])
+            general = stack
+            advanced.isHidden = true
+        } else {
+            window.contentView!.addSubview(stack)
+            NSLayoutConstraint.activate([
+                stack.leadingAnchor.constraint(equalTo: window.contentView!.leadingAnchor, constant: 24),
+                stack.trailingAnchor.constraint(equalTo: window.contentView!.trailingAnchor, constant: -24),
+                stack.topAnchor.constraint(equalTo: window.contentView!.topAnchor, constant: 24)
             ])
         }
         for control in [colors, opacity, floating, displayMode, doubleClickAction, longInput, pause, sound, notifications, confetti] as [NSControl] {
@@ -146,6 +184,20 @@ final class SettingsController: NSWindowController {
         var frame = window.frameRect(forContentRect: NSRect(origin: .zero, size: size))
         frame.origin = NSPoint(x: window.frame.minX, y: window.frame.maxY - frame.height)
         window.setFrame(frame, display: true)
+    }
+
+    /// Shows 一般 or 詳細, and fits the window to it.
+    @objc private func switchTab() {
+        let showsAdvanced = tabs.selectedSegment == 1
+        general?.isHidden = showsAdvanced
+        advanced.isHidden = !showsAdvanced
+        fitToContents()
+    }
+
+    /// Opens the 詳細 tab, e.g. to show a mistake in settings.json.
+    func showAdvanced() {
+        tabs.selectedSegment = 1
+        switchTab()
     }
 
     @objc private func openJSON() {
