@@ -14,6 +14,8 @@ public enum SettingsFile {
         case bool(WritableKeyPath<Preferences, Bool>)
         case choice([(value: String, title: String)])
         case number(ClosedRange<Double>)
+        /// Free text, checked by `TimeFormat` when it is not empty.
+        case timeFormat
     }
 
     private struct Entry {
@@ -31,6 +33,7 @@ public enum SettingsFile {
         Entry(name: "newTimer.opacity", kind: .number(Appearance.opacityRange)),
         Entry(name: "newTimer.floating", kind: .bool(\.appearance.floating)),
         Entry(name: "timer.display", kind: choices(TimeDisplayMode.self, \.title)),
+        Entry(name: "timer.format", kind: .timeFormat),
         Entry(name: "timer.pause", kind: .bool(\.pauseEnabled)),
         Entry(name: "compact.doubleClick", kind: choices(CompactDoubleClickAction.self, \.title)),
         Entry(name: "input.longInput", kind: choices(LongInputStyle.self, \.title)),
@@ -76,6 +79,7 @@ public enum SettingsFile {
                 // The slider gives long fractions; two decimals are what the settings window shows.
                 let rounded = (preferences.appearance.opacity * 100).rounded() / 100
                 value = String(format: "%.2f", rounded)
+            case .timeFormat: value = quoted(preferences.timeFormat ?? "")
             }
             return "  \(quoted(entry.name)): \(value)"
         }
@@ -116,6 +120,15 @@ public enum SettingsFile {
                 preferences.appearance.opacity = number
             case (.number(let range), _):
                 throw SettingsError("「\(name)」は \(range.lowerBound) から \(range.upperBound) までの数で書いてください（例: 0.7）。")
+            case (.timeFormat, .string(let text)):
+                if !text.isEmpty {
+                    do { _ = try TimeFormat(text) } catch let error as SettingsError {
+                        throw SettingsError("「\(name)」: " + error.message)
+                    }
+                }
+                preferences.timeFormat = text.isEmpty ? nil : text
+            case (.timeFormat, _):
+                throw SettingsError("「\(name)」は \"H:MM:SS\" のように \" \" で囲んで書いてください。使わないときは \"\" です。")
             }
         }
         return preferences
