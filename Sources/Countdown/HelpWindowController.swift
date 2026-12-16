@@ -17,13 +17,13 @@ final class HelpWindowController: NSWindowController, NSTableViewDataSource, NST
 
     init(app: AppController) {
         self.app = app
-        let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 640, height: 460),
+        let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 700, height: 460),
                             styleMask: [.titled, .closable, .resizable, .miniaturizable], backing: .buffered, defer: false)
         panel.title = "使い方"
         panel.isFloatingPanel = true
         panel.hidesOnDeactivate = false
         panel.isReleasedWhenClosed = false
-        panel.minSize = NSSize(width: 420, height: 260)
+        panel.minSize = NSSize(width: 480, height: 260)
         panel.setFrameAutosaveName("Help")
         super.init(window: panel)
 
@@ -44,21 +44,34 @@ final class HelpWindowController: NSWindowController, NSTableViewDataSource, NST
         text.isSelectable = true
         text.textContainerInset = NSSize(width: 16, height: 14)
         text.setAccessibilityLabel("使い方")
+        text.drawsBackground = true
+        text.backgroundColor = .textBackgroundColor
+        text.autoresizingMask = [.width]
+        text.textContainer?.widthTracksTextView = true
         textScroll.borderType = .noBorder
+        textScroll.drawsBackground = true
+        textScroll.backgroundColor = .textBackgroundColor
 
-        let split = NSSplitView()
-        split.isVertical = true
-        split.dividerStyle = .thin
-        split.addArrangedSubview(listScroll)
-        split.addArrangedSubview(textScroll)
-        split.translatesAutoresizingMaskIntoConstraints = false
-        panel.contentView!.addSubview(split)
+        let divider = NSBox()
+        divider.boxType = .separator
+        let content = panel.contentView!
+        for view in [listScroll, divider, textScroll] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            content.addSubview(view)
+        }
         NSLayoutConstraint.activate([
-            split.leadingAnchor.constraint(equalTo: panel.contentView!.leadingAnchor),
-            split.trailingAnchor.constraint(equalTo: panel.contentView!.trailingAnchor),
-            split.topAnchor.constraint(equalTo: panel.contentView!.topAnchor),
-            split.bottomAnchor.constraint(equalTo: panel.contentView!.bottomAnchor),
-            listScroll.widthAnchor.constraint(equalToConstant: 180)
+            listScroll.leadingAnchor.constraint(equalTo: content.leadingAnchor),
+            listScroll.topAnchor.constraint(equalTo: content.topAnchor),
+            listScroll.bottomAnchor.constraint(equalTo: content.bottomAnchor),
+            listScroll.widthAnchor.constraint(equalToConstant: 230),
+            divider.leadingAnchor.constraint(equalTo: listScroll.trailingAnchor),
+            divider.topAnchor.constraint(equalTo: content.topAnchor),
+            divider.bottomAnchor.constraint(equalTo: content.bottomAnchor),
+            divider.widthAnchor.constraint(equalToConstant: 1),
+            textScroll.leadingAnchor.constraint(equalTo: divider.trailingAnchor),
+            textScroll.trailingAnchor.constraint(equalTo: content.trailingAnchor),
+            textScroll.topAnchor.constraint(equalTo: content.topAnchor),
+            textScroll.bottomAnchor.constraint(equalTo: content.bottomAnchor)
         ])
         panel.center()
     }
