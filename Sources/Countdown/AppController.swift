@@ -475,6 +475,16 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation
         settings?.window?.makeKeyAndOrderFront(nil)
     }
 
+    /// The 一般 tab's button: the look for new timers, given to every open timer too.
+    func applyDefaultAppearanceToOpenTimers() {
+        let look = preferences.appearance
+        for note in state.open {
+            modify(note.id) { $0.appearance = look }
+            controllers[note.id]?.applyAppearance(look)
+            appearanceWindows[note.id]?.reload()
+        }
+    }
+
     func showAppearance(for id: UUID) {
         if appearanceWindows[id] == nil { appearanceWindows[id] = SettingsController(app: self, noteID: id) }
         appearanceWindows[id]?.reload()

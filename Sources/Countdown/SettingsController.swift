@@ -50,6 +50,10 @@ final class SettingsController: NSWindowController {
         stack.addArrangedSubview(opacityRow)
         stack.addArrangedSubview(floating)
         if noteID == nil {
+            let applyToOpen = NSButton(title: "開いているタイマーにも適用", target: self, action: #selector(applyToOpenTimers))
+            applyToOpen.bezelStyle = .rounded
+            applyToOpen.toolTip = "上の色・不透明度・最前面表示を、いま開いているタイマーすべてに反映します。"
+            stack.addArrangedSubview(applyToOpen)
             // 一般: what most people change. 詳細: behaviour left to taste, and the settings file.
             let heading = NSTextField(labelWithString: "すべてのタイマーに適用")
             heading.font = .systemFont(ofSize: 13, weight: .semibold)
@@ -198,6 +202,21 @@ final class SettingsController: NSWindowController {
     func showAdvanced() {
         tabs.selectedSegment = 1
         switchTab()
+    }
+
+    @objc private func applyToOpenTimers() {
+        let count = app.state.open.count
+        guard count > 0 else { return }
+        let alert = NSAlert()
+        alert.messageText = "開いている\(count)個のタイマーに適用しますか？"
+        alert.informativeText = "色・不透明度・最前面表示が、ここで選んだものに変わります。窓ごとに変えていた外観は元に戻せません。"
+        alert.addButton(withTitle: "適用")
+        alert.addButton(withTitle: "キャンセル")
+        guard let window else { return }
+        alert.beginSheetModal(for: window) { [weak self] response in
+            guard response == .alertFirstButtonReturn else { return }
+            self?.app.applyDefaultAppearanceToOpenTimers()
+        }
     }
 
     @objc private func openJSON() {
