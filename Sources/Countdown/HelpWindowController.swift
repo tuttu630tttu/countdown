@@ -38,6 +38,7 @@ final class HelpWindowController: NSWindowController, NSTableViewDataSource, NST
         let listScroll = NSScrollView()
         listScroll.documentView = list
         listScroll.hasVerticalScroller = true
+        listScroll.autohidesScrollers = true
         listScroll.drawsBackground = false
 
         text.isEditable = false
@@ -54,6 +55,9 @@ final class HelpWindowController: NSWindowController, NSTableViewDataSource, NST
 
         let divider = NSBox()
         divider.boxType = .separator
+        // A separator box hugs its height hard enough to shrink the whole window to its title bar.
+        divider.setContentHuggingPriority(.defaultLow, for: .vertical)
+        divider.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
         let content = panel.contentView!
         for view in [listScroll, divider, textScroll] {
             view.translatesAutoresizingMaskIntoConstraints = false
