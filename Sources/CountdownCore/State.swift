@@ -64,6 +64,14 @@ public struct Preferences: Codable, Equatable {
     public var effectiveCompactDoubleClickAction: CompactDoubleClickAction { compactDoubleClickAction ?? .clickedArea }
     public var longInputStyle: LongInputStyle?
     public var effectiveLongInputStyle: LongInputStyle { longInputStyle ?? .growWindow }
+    /// How much of the height for the label and the time the label may take, 0...`labelRatioRange` upper bound.
+    /// 0 keeps the label at its usual small size; the label never shrinks below that size.
+    public var labelRatioSetting: Double?
+    public var labelRatio: Double {
+        get { labelRatioSetting ?? 0 }
+        set { labelRatioSetting = newValue }
+    }
+    public static let labelRatioRange: ClosedRange<Double> = 0...0.6
     public var pauseEnabled = false
     public var soundEnabled = false
     public var notificationsEnabled = false

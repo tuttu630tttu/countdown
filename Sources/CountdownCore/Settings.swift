@@ -13,7 +13,7 @@ public enum SettingsFile {
     private enum Kind {
         case bool(WritableKeyPath<Preferences, Bool>)
         case choice([(value: String, title: String)])
-        case number(ClosedRange<Double>)
+        case number(WritableKeyPath<Preferences, Double>, ClosedRange<Double>, example: String)
     }
 
     private struct Entry {
@@ -28,9 +28,10 @@ public enum SettingsFile {
 
     private static let entries: [Entry] = [
         Entry(name: "newTimer.color", kind: choices(NoteColor.self, \.title)),
-        Entry(name: "newTimer.opacity", kind: .number(Appearance.opacityRange)),
+        Entry(name: "newTimer.opacity", kind: .number(\.appearance.opacity, Appearance.opacityRange, example: "0.7")),
         Entry(name: "newTimer.floating", kind: .bool(\.appearance.floating)),
         Entry(name: "timer.display", kind: choices(TimeDisplayMode.self, \.title)),
+        Entry(name: "timer.labelRatio", kind: .number(\.labelRatio, Preferences.labelRatioRange, example: "0.3")),
         Entry(name: "timer.pause", kind: .bool(\.pauseEnabled)),
         Entry(name: "compact.doubleClick", kind: choices(CompactDoubleClickAction.self, \.title)),
         Entry(name: "input.longInput", kind: choices(LongInputStyle.self, \.title)),
@@ -72,9 +73,9 @@ public enum SettingsFile {
             switch entry.kind {
             case .bool(let path): value = preferences[keyPath: path] ? "true" : "false"
             case .choice: value = quoted(text(of: entry.name, in: preferences))
-            case .number:
+            case .number(let path, _, _):
                 // The slider gives long fractions; two decimals are what the settings window shows.
-                let rounded = (preferences.appearance.opacity * 100).rounded() / 100
+                let rounded = (preferences[keyPath: path] * 100).rounded() / 100
                 value = String(format: "%.2f", rounded)
             }
             return "  \(quoted(entry.name)): \(value)"
@@ -98,6 +99,7 @@ public enum SettingsFile {
         preferences.displayMode = preferences.effectiveDisplayMode
         preferences.compactDoubleClickAction = preferences.effectiveCompactDoubleClickAction
         preferences.longInputStyle = preferences.effectiveLongInputStyle
+        preferences.labelRatio = preferences.labelRatio
         for (name, value) in object.sorted(by: { $0.key < $1.key }) {
             guard let entry = entries.first(where: { $0.name == name }) else {
                 throw SettingsError("「\(name)」という設定はありません。使える名前: " + names.joined(separator: "、"))
@@ -112,10 +114,10 @@ public enum SettingsFile {
             case (.choice(let options), _):
                 let list = options.map { "\"\($0.value)\"（\($0.title)）" }.joined(separator: "・")
                 throw SettingsError("「\(name)」は \(list) のどれかで書いてください。")
-            case (.number(let range), .number(let number)) where range.contains(number):
-                preferences.appearance.opacity = number
-            case (.number(let range), _):
-                throw SettingsError("「\(name)」は \(range.lowerBound) から \(range.upperBound) までの数で書いてください（例: 0.7）。")
+            case (.number(let path, let range, _), .number(let number)) where range.contains(number):
+                preferences[keyPath: path] = number
+            case (.number(_, let range, let example), _):
+                throw SettingsError("「\(name)」は \(range.lowerBound) から \(range.upperBound) までの数で書いてください（例: \(example)）。")
             }
         }
         return preferences

@@ -552,11 +552,17 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
         guard w > 0 else { return }
         // Every length below is for 100% text and grows with the text size.
         let s = textScale
+        let ratio = CGFloat(app.preferences.labelRatio)
         if app.note(id)?.isCompact == true {
             look.isHidden = true
-            let top: CGFloat = compactLabel.isHidden ? 6 * s : 25 * s
+            var top: CGFloat = 6 * s
+            if !compactLabel.isHidden {
+                let labelHeight = Self.labelHeight(available: h - 15 * s, ratio: ratio, minimum: 16 * s)
+                setLabelFont(compactLabel, base: 11 * s, height: labelHeight, minimum: 16 * s)
+                compactLabel.frame = NSRect(x: 8 * s, y: 6 * s, width: w - 16 * s, height: labelHeight)
+                top = 6 * s + labelHeight + 3 * s
+            }
             let availableHeight = h - top - 6 * s
-            compactLabel.frame = NSRect(x: 8 * s, y: 6 * s, width: w - 16 * s, height: 16 * s)
             let reference = NSFont.monospacedDigitSystemFont(ofSize: 36, weight: .medium)
             let measured = (value.stringValue as NSString).size(withAttributes: [.font: reference])
             let scale = min((w - 16 * s) / max(1, measured.width), (availableHeight - 2) / max(1, measured.height))
@@ -566,7 +572,14 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
             return
         }
         let titleBar = Self.titleBarRoom(s)
-        labelField.frame = NSRect(x: 16 * s, y: 32 * s + titleBar, width: w - 32 * s, height: 22 * s)
+        // While the time shows, the label may take `timer.labelRatio` of the room above it; typing a time keeps
+        // the label small so the input stays where it is.
+        let labelTop = 32 * s + titleBar, valueBottom = h - 72 * s
+        let hasLabel = !(app.note(id)?.label.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+        let labelHeight = value.isHidden || !hasLabel ? 22 * s
+            : Self.labelHeight(available: valueBottom - labelTop - 2 * s, ratio: ratio, minimum: 22 * s)
+        setLabelFont(labelField, base: 13 * s, height: labelHeight, minimum: 22 * s)
+        labelField.frame = NSRect(x: 16 * s, y: labelTop, width: w - 32 * s, height: labelHeight)
         let inputTop = 65 * s + titleBar, below = 70 * s
         let oneLine = Self.inputHeight(for: inputField, width: 0, scale: s)
         let neededHeight = inputField.isHidden ? oneLine : Self.inputHeight(for: inputField, width: w - 86 * s, scale: s)
@@ -579,7 +592,8 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
         if inputField.frame != oldInputFrame { inputField.noteFocusRingMaskChanged() }
         inputField.fitEditor()
         start.frame = NSRect(x: w - 66 * s, y: inputTop, width: 52 * s, height: oneLine)
-        value.frame = NSRect(x: 12 * s, y: 56 * s + titleBar, width: w - 24 * s, height: max(32 * s, h - 128 * s - titleBar))
+        let valueTop = labelTop + labelHeight + 2 * s
+        value.frame = NSRect(x: 12 * s, y: valueTop, width: w - 24 * s, height: max(32 * s, valueBottom - valueTop))
         let reference = NSFont.monospacedDigitSystemFont(ofSize: 36, weight: .medium)
         let measured = (value.stringValue as NSString).size(withAttributes: [.font: reference])
         let scale = min((w - 28 * s) / max(1, measured.width), (value.frame.height - 2) / max(1, measured.height))
@@ -593,6 +607,18 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
             // Resizing the window inside a layout pass re-enters layout; do it right after.
             DispatchQueue.main.async { [weak self] in self?.fitWindowToInput() }
         }
+    }
+
+    /// Label row height for `timer.labelRatio`, leaving the time at least 1.5 times the usual label row.
+    private static func labelHeight(available: CGFloat, ratio: CGFloat, minimum: CGFloat) -> CGFloat {
+        CGFloat(LabelLayout.labelHeight(available: Double(available), ratio: Double(ratio),
+                                        minimum: Double(minimum), timeMinimum: Double(minimum) * 1.5))
+    }
+
+    private func setLabelFont(_ field: NSTextField, base: CGFloat, height: CGFloat, minimum: CGFloat) {
+        // At the usual height the font is exactly the text-size font, so ratio 0 looks as before.
+        let size = height <= minimum ? base : floor(CGFloat(LabelLayout.fontSize(baseSize: Double(base), height: Double(height), minimum: Double(minimum))))
+        if field.font?.pointSize != size { field.font = .systemFont(ofSize: size, weight: .medium) }
     }
 
     /// Field height for its text: one line is the usual 28pt, and it grows a line at a time to show all of it.

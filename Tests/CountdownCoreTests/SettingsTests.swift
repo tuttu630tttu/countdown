@@ -21,6 +21,7 @@ import Foundation
         preferences.displayMode = .automatic
         preferences.compactDoubleClickAction = .label
         preferences.longInputStyle = .overlay
+        preferences.labelRatio = 0.35
         preferences.pauseEnabled = true
         preferences.soundEnabled = true
         preferences.notificationsEnabled = true
@@ -35,6 +36,7 @@ import Foundation
         #expect(text.contains("\"timer.display\": \"minutes\""))
         #expect(text.contains("\"newTimer.opacity\": 0.70"))
         #expect(text.contains("\"finish.sound\": false"))
+        #expect(text.contains("\"timer.labelRatio\": 0.00"))
         #expect(text.hasPrefix("{\n  \"newTimer.color\": \"yellow\",\n"))
     }
 
@@ -74,6 +76,8 @@ import Foundation
         #expect(message(#"{ "timer.display": true }"#).contains("「timer.display」は"))
         #expect(message(#"{ "newTimer.opacity": 2 }"#).contains("0.15 から 1.0"))
         #expect(message(#"{ "newTimer.opacity": "0.5" }"#).contains("までの数"))
+        #expect(message(#"{ "timer.labelRatio": 0.9 }"#).contains("0.0 から 0.6"))
+        #expect(message(#"{ "timer.labelRatio": 0.9 }"#).contains("例: 0.3"))
         #expect(message(#"{ "timer.display": "seconds" "#).contains("JSONの形"))
         #expect(message(#"[ "timer.display" ]"#).contains("JSONの形"))
     }

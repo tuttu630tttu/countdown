@@ -88,6 +88,7 @@ open dist/Countdown.app
 **一般**
 - 新しい窓の色・不透明度・最前面表示。「開いているタイマーにも適用」で、いま開いている窓にもまとめて反映できます。
 - 時間の表示：分／時:分:秒／自動。
+- ラベルの大きさ：窓の高さのうちラベルが使う割合（標準〜60%）。右に動かすほどラベルが大きく、残り時間が小さくなります。標準はいつもの小さいラベルです。時間を入力している間はラベルは小さいままです。
 - 終了時の音・システム通知・紙吹雪。
 - オートメーションとキーボードショートカットの画面を開くボタン。
 
@@ -109,6 +110,7 @@ open dist/Countdown.app
   "newTimer.opacity": 0.70,
   "newTimer.floating": true,
   "timer.display": "minutes",
+  "timer.labelRatio": 0.00,
   "timer.pause": false,
   "compact.doubleClick": "clickedArea",
   "input.longInput": "growWindow",
@@ -123,6 +125,7 @@ open dist/Countdown.app
 | `newTimer.color` | `"yellow"` `"mint"` `"blue"` `"pink"` `"purple"` `"neutral"` |
 | `newTimer.opacity` | 0.15〜1 の数 |
 | `timer.display` | `"minutes"`（分）`"seconds"`（時:分:秒）`"automatic"`（自動） |
+| `timer.labelRatio` | 0〜0.6 の数。窓の高さのうちラベルが使う割合（0 はいつもの小さいラベル。例: 0.3 で約3割） |
 | `compact.doubleClick` | `"clickedArea"`（クリックした場所に合わせる）`"time"` `"label"` |
 | `input.longInput` | `"growWindow"`（窓ごと伸ばす）`"overlay"`（窓の中で重ねる） |
 | そのほか | `true` か `false` |

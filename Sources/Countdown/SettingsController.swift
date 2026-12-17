@@ -10,6 +10,9 @@ final class SettingsController: NSWindowController {
     private let opacityLabel = NSTextField(labelWithString: "")
     private let floating = NSButton(checkboxWithTitle: "最前面に表示", target: nil, action: nil)
     private let displayMode = NSPopUpButton()
+    private let labelRatio = NSSlider(value: 0, minValue: Preferences.labelRatioRange.lowerBound,
+                                      maxValue: Preferences.labelRatioRange.upperBound, target: nil, action: nil)
+    private let labelRatioLabel = NSTextField(labelWithString: "")
     private let doubleClickAction = NSPopUpButton()
     private let longInput = NSPopUpButton()
     private let pause = NSButton(checkboxWithTitle: "相対時間の一時停止を有効にする", target: nil, action: nil)
@@ -63,6 +66,14 @@ final class SettingsController: NSWindowController {
             let displayRow = NSStackView(views: [NSTextField(labelWithString: "残り時間の表示"), displayMode])
             displayRow.spacing = 16
             stack.addArrangedSubview(displayRow)
+            labelRatio.setAccessibilityLabel("ラベルの大きさ")
+            labelRatio.toolTip = "窓の高さのうちラベルが使う割合。左端はいつもの小さいラベルで、右に動かすほどラベルが大きく、時間が小さくなります。"
+            labelRatio.isContinuous = true
+            let labelRatioRow = NSStackView(views: [labelRatioLabel, labelRatio])
+            labelRatioRow.spacing = 12
+            labelRatio.widthAnchor.constraint(equalToConstant: 156).isActive = true
+            labelRatioLabel.widthAnchor.constraint(equalToConstant: 145).isActive = true
+            stack.addArrangedSubview(labelRatioRow)
             for control in [sound, notifications, confetti] { stack.addArrangedSubview(control) }
             let footer = NSTextField(wrappingLabelWithString: "音・通知・紙吹雪は初期OFFです。\nスリープ中に終了した場合は、復帰後の終了表示のみ。")
             footer.font = .systemFont(ofSize: 11)
@@ -139,7 +150,7 @@ final class SettingsController: NSWindowController {
                 stack.topAnchor.constraint(equalTo: window.contentView!.topAnchor, constant: 24)
             ])
         }
-        for control in [colors, opacity, floating, displayMode, doubleClickAction, longInput, pause, sound, notifications, confetti] as [NSControl] {
+        for control in [colors, opacity, floating, displayMode, labelRatio, doubleClickAction, longInput, pause, sound, notifications, confetti] as [NSControl] {
             control.target = self
             control.action = #selector(changed(_:))
         }
@@ -161,6 +172,8 @@ final class SettingsController: NSWindowController {
         floating.state = look.floating ? .on : .off
         if noteID == nil {
             displayMode.selectItem(at: TimeDisplayMode.allCases.firstIndex(of: prefs.effectiveDisplayMode) ?? 0)
+            labelRatio.doubleValue = prefs.labelRatio
+            labelRatioLabel.stringValue = Self.labelRatioTitle(prefs.labelRatio)
             doubleClickAction.selectItem(at: CompactDoubleClickAction.allCases.firstIndex(of: prefs.effectiveCompactDoubleClickAction) ?? 0)
             longInput.selectItem(at: LongInputStyle.allCases.firstIndex(of: prefs.effectiveLongInputStyle) ?? 0)
             if let error = app.settingsError {
@@ -176,6 +189,10 @@ final class SettingsController: NSWindowController {
         sound.state = prefs.soundEnabled ? .on : .off
         notifications.state = prefs.notificationsEnabled ? .on : .off
         confetti.state = prefs.confettiEnabled ? .on : .off
+    }
+
+    private static func labelRatioTitle(_ ratio: Double) -> String {
+        ratio == 0 ? "ラベルの大きさ 標準" : "ラベルの大きさ \(Int((ratio * 100).rounded()))%"
     }
 
     /// The status line changes length (a path, or an error from settings.json), so the window follows its height,
@@ -243,6 +260,10 @@ final class SettingsController: NSWindowController {
             prefs.appearance = look
             prefs.displayMode = TimeDisplayMode.allCases[max(0, displayMode.indexOfSelectedItem)]
             prefs.showSeconds = prefs.displayMode == .seconds
+            // Two decimals, as settings.json keeps it; a slider near the left end snaps to the usual label.
+            let ratio = (labelRatio.doubleValue * 100).rounded() / 100
+            prefs.labelRatio = ratio < 0.03 ? 0 : ratio
+            labelRatioLabel.stringValue = Self.labelRatioTitle(prefs.labelRatio)
             prefs.compactDoubleClickAction = CompactDoubleClickAction.allCases[max(0, doubleClickAction.indexOfSelectedItem)]
             prefs.longInputStyle = LongInputStyle.allCases[max(0, longInput.indexOfSelectedItem)]
             prefs.pauseEnabled = pause.state == .on
