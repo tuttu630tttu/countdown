@@ -9,8 +9,11 @@ import Foundation
 ///   caught. Text in `'...'` is always shown as it is; `''` is one `'`.
 /// - The largest unit in the format takes everything above it: `M:SS` shows two hours as `120:00`.
 /// - The remaining time is rounded up to the smallest unit in the format, as the built-in displays do.
+/// - `/N` after the smallest unit rounds it up in steps of N: `[H時間]M/30分` shows 1時間23分 as `1時間30分`.
+/// - `%N` and a letter counts how many blocks of that length are left, rounded up: `%30M` is the number of
+///   30-minute blocks (`3` for 1時間23分). `%%` is one `%`.
 /// - `[...]` is left out while the time it holds, together with every larger unit, is zero: `[H時間]M分` shows
-///   `5分` and `1時間5分`.
+///   `5分` and `1時間5分`. A part with only a `%` count is left out while the count is zero.
 public struct TimeFormat: Equatable {
     public enum Unit: Int, CaseIterable, Comparable {
         case second = 1, minute = 60, hour = 3600, day = 86400
@@ -34,13 +37,17 @@ public struct TimeFormat: Equatable {
 
     enum Part: Equatable {
         case text(String)
-        case field(Unit, digits: Int)
+        case field(Unit, digits: Int, step: Int)
+        /// How many blocks of `span` seconds are left.
+        case count(span: Int, digits: Int)
         case optional([Part])
     }
 
     let parts: [Part]
     /// The units that appear in the format, smallest first.
     let units: [Unit]
+    /// The step of the smallest unit (`M/30` → 30), 1 without one.
+    let step: Int
 
     public init(_ pattern: String) throws {
         var parts: [Part] = []
@@ -60,8 +67,44 @@ public struct TimeFormat: Equatable {
             }
         }
 
+        func number() -> Int? {
+            let digits = characters.prefix(while: { $0.isASCII && $0.isNumber })
+            guard !digits.isEmpty else { return nil }
+            characters = characters.dropFirst(digits.count)
+            return Int(String(digits)) ?? Int.max
+        }
+        func repeats(of letter: Character) -> Int {
+            var count = 1
+            while characters.first == letter {
+                characters.removeFirst()
+                count += 1
+            }
+            return count
+        }
+        func isPart(_ part: Part) -> Bool {
+            switch part {
+            case .field, .count: return true
+            default: return false
+            }
+        }
+
         while let character = characters.popFirst() {
             switch character {
+            case "%":
+                if characters.first == "%" {
+                    characters.removeFirst()
+                    appendText("%")
+                    continue
+                }
+                guard let size = number() else { appendText("%"); continue }
+                guard let letter = characters.first, let unit = Unit(letter: letter) else {
+                    throw SettingsError("「%」の後ろは %30M のように、数と D・H・M・S のどれかを続けてください（30分が何個分残っているか）。「%」そのものは %% と書きます。")
+                }
+                characters.removeFirst()
+                guard size > 0, size <= 1_000_000 else {
+                    throw SettingsError("「%\(size)\(letter)」の数は 1 以上にしてください。")
+                }
+                append(.count(span: size * unit.rawValue, digits: repeats(of: letter)))
             case "'":
                 if characters.first == "'" {
                     characters.removeFirst()
@@ -82,19 +125,26 @@ public struct TimeFormat: Equatable {
                 guard let finished = section else {
                     throw SettingsError("「]」に対応する「[」がありません。")
                 }
-                guard finished.contains(where: { if case .field = $0 { return true } else { return false } }) else {
+                guard finished.contains(where: isPart) else {
                     throw SettingsError("[ ] の中には D・H・M・S のどれかを入れてください（例: [H時間]）。")
                 }
                 section = nil
                 parts.append(.optional(finished))
             default:
                 if let unit = Unit(letter: character) {
-                    var digits = 1
-                    while characters.first == character {
+                    let digits = repeats(of: character)
+                    var step = 1
+                    if characters.first == "/" {
                         characters.removeFirst()
-                        digits += 1
+                        guard let size = number() else {
+                            throw SettingsError("「\(character)/」の後ろには M/30 のように数を書いてください（30分刻み）。「/」を文字として出すときは '/' と書きます。")
+                        }
+                        guard size > 0, size <= 1_000_000 else {
+                            throw SettingsError("「\(character)/\(size)」の数は 1 以上にしてください。")
+                        }
+                        step = size
                     }
-                    append(.field(unit, digits: digits))
+                    append(.field(unit, digits: digits, step: step))
                 } else if character.isASCII, character.isUppercase {
                     throw SettingsError("「\(character)」は使えない記号です。使えるのは D（日）・H（時）・M（分）・S（秒）です。文字として出したいときは '\(character)' のように「'」で囲んでください。")
                 } else {
@@ -106,28 +156,54 @@ public struct TimeFormat: Equatable {
             throw SettingsError("「[」が閉じていません。隠したい部分を [ ] で囲んでください（例: [H時間]M分）。")
         }
 
-        func unitsIn(_ parts: [Part]) -> [Unit] {
-            parts.flatMap { part -> [Unit] in
+        func fieldsIn(_ parts: [Part]) -> [(unit: Unit, step: Int)] {
+            parts.flatMap { part -> [(unit: Unit, step: Int)] in
                 switch part {
-                case .field(let unit, _): return [unit]
-                case .optional(let inner): return unitsIn(inner)
-                case .text: return []
+                case .field(let unit, _, let step): return [(unit, step)]
+                case .optional(let inner): return fieldsIn(inner)
+                case .text, .count: return []
                 }
             }
         }
-        let used = Set(unitsIn(parts)).sorted()
-        guard !used.isEmpty else {
+        func hasCount(_ parts: [Part]) -> Bool {
+            parts.contains { part in
+                switch part {
+                case .count: return true
+                case .optional(let inner): return hasCount(inner)
+                default: return false
+                }
+            }
+        }
+        let fields = fieldsIn(parts)
+        let used = Set(fields.map(\.unit)).sorted()
+        guard !used.isEmpty || hasCount(parts) else {
             throw SettingsError("D（日）・H（時）・M（分）・S（秒）のどれかを入れてください（例: H:MM:SS）。記号は大文字で書きます。")
+        }
+        var step = 1
+        for field in fields where field.step != 1 {
+            guard field.unit == used[0] else {
+                throw SettingsError("「/」の刻みは、書式の一番小さい単位にだけ付けられます（例: [H時間]M/30分）。")
+            }
+            guard step == 1 || step == field.step else {
+                throw SettingsError("「\(field.unit.letter)/」の刻みが2通り書かれています。1つにそろえてください。")
+            }
+            step = field.step
         }
         self.parts = parts
         self.units = used
+        self.step = step
     }
 
     public func text(seconds: TimeInterval) -> String {
         let safe = seconds.isFinite ? max(0, min(seconds, TimeInterval(Int.max / 2))) : 0
-        let smallest = units[0].rawValue
-        // The time in whole seconds, rounded up to the smallest unit shown.
-        let total = Int(ceil(safe / Double(smallest))) * smallest
+        // The time in whole seconds, rounded up to the smallest unit shown (and its step).
+        let grain = (units.first?.rawValue ?? 1) * step
+        let total = Int(ceil(safe / Double(grain))) * grain
+        func count(span: Int) -> Int { Int(ceil(safe / Double(span))) }
+        func padded(_ value: Int, _ digits: Int) -> String {
+            let number = String(value)
+            return String(repeating: "0", count: max(0, digits - number.count)) + number
+        }
 
         func value(of unit: Unit) -> Int {
             let amount = total / unit.rawValue
@@ -139,14 +215,19 @@ public struct TimeFormat: Equatable {
                 switch part {
                 case .text(let text):
                     return text
-                case .field(let unit, let digits):
-                    let number = String(value(of: unit))
-                    return String(repeating: "0", count: max(0, digits - number.count)) + number
+                case .field(let unit, let digits, _):
+                    return padded(value(of: unit), digits)
+                case .count(let span, let digits):
+                    return padded(count(span: span), digits)
                 case .optional(let inner):
                     let smallestInside = inner.compactMap { part -> Unit? in
-                        if case .field(let unit, _) = part { return unit } else { return nil }
-                    }.min()!
-                    return total / smallestInside.rawValue == 0 ? "" : render(inner)
+                        if case .field(let unit, _, _) = part { return unit } else { return nil }
+                    }.min()
+                    if let smallestInside { return total / smallestInside.rawValue == 0 ? "" : render(inner) }
+                    let counts = inner.compactMap { part -> Int? in
+                        if case .count(let span, _) = part { return count(span: span) } else { return nil }
+                    }
+                    return counts.allSatisfy { $0 == 0 } ? "" : render(inner)
                 }
             }.joined()
         }

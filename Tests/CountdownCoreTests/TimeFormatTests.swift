@@ -56,6 +56,27 @@ import Foundation
         #expect(try text("[H'H ']M'M'", 3660) == "1H 1M")
     }
 
+    @Test func stepsRoundTheSmallestUnitUp() throws {
+        #expect(try text("[H時間]M/30分", 3600 + 23 * 60) == "1時間30分")
+        #expect(try text("[H時間]MM/30分", 50 * 60) == "1時間00分")
+        #expect(try text("[H時間]M/30分", 30 * 60) == "30分")
+        #expect(try text("[H時間]M/30分", 30 * 60 + 1) == "1時間0分")
+        #expect(try text("M:SS/10", 61) == "1:10")
+        #expect(try text("M/15", 0) == "0")
+    }
+
+    @Test func percentCountsBlocksLeft() throws {
+        #expect(try text("あと%30Mコマ", 3600 + 23 * 60) == "あと3コマ")
+        #expect(try text("%30M", 30 * 60) == "1")
+        #expect(try text("%30M", 30 * 60 + 1) == "2")
+        #expect(try text("%1HH", 3600 * 3) == "03")
+        #expect(try text("%25M・MM:SS", 26 * 60) == "2・26:00")
+        #expect(try text("[残り%30M回 ]M分", 0) == "0分")
+        #expect(try text("[残り%30M回 ]M分", 60) == "残り1回 1分")
+        #expect(try text("100%% M", 60) == "100% 1")
+        #expect(try text("50%", 60) == "50%")
+    }
+
     @Test func mistakesAreExplained() {
         #expect(message("H:MM:SS") == "")
         #expect(message("Q:MM").contains("「Q」は使えない記号"))
@@ -66,6 +87,12 @@ import Foundation
         #expect(message("H]M").contains("「]」に対応する「[」"))
         #expect(message("[[H]]").contains("[ ] の中に [ ]"))
         #expect(message("[時間]M").contains("[ ] の中には"))
+        #expect(message("M/").contains("M/30 のように数"))
+        #expect(message("M/0").contains("1 以上"))
+        #expect(message("H/2:MM").contains("一番小さい単位にだけ"))
+        #expect(message("M/5 M/10").contains("2通り"))
+        #expect(message("%30").contains("%30M のように"))
+        #expect(message("%30x").contains("%30M のように"))
     }
 
     @Test func preferencesUseTheFormatWhenItIsSet() {
