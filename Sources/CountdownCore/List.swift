@@ -160,7 +160,7 @@ public struct ListRequest: Equatable {
             if SplitInput.looksLikeSplit(object) { return try SplitInput.steps(object, label: label) }
             let specification = try TimeSpecification.parse(object)
             if case .date = specification { throw TimeInputError.invalid }
-            return ListStep(object: object, specification: specification, label: label)
+            return [ListStep(object: object, specification: specification, label: label)]
         }
     }
 
