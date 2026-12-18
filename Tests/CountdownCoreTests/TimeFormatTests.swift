@@ -87,7 +87,7 @@ import Foundation
         // A dot not followed by 0 is plain text.
         #expect(try text("#30M.", 60) == "1.")
         #expect(try text("#30M.5", 60) == "1.5")
-        #expect(try text("[#30M.0コマ]M分", 60) == "0分")
+        #expect(try text("[#30M.0コマ]M分", 60) == "1分")
         #expect(try text("[#30M.0コマ]M分", 180) == "0.1コマ3分")
         #expect(message("#30M.0000000").contains("6桁まで"))
     }
