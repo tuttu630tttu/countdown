@@ -115,7 +115,10 @@ final class SettingsController: NSWindowController {
             ] {
                 popUp.addItems(withTitles: items)
                 popUp.setAccessibilityLabel(title)
-                let row = NSStackView(views: [NSTextField(labelWithString: title), popUp])
+                let name = NSTextField(labelWithString: title)
+                // One width for every name, so the pop-ups line up in a column.
+                name.widthAnchor.constraint(equalToConstant: 90).isActive = true
+                let row = NSStackView(views: [name, popUp])
                 row.spacing = 12
                 advanced.addArrangedSubview(row)
             }

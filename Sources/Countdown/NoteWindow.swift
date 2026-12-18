@@ -561,9 +561,13 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
             value.alignment = Self.alignment(prefs.effectiveCompactTimeAlignment)
             if !compactLabel.isHidden {
                 let ratio = CGFloat(prefs.labelRatio)
-                let labelHeight = Self.labelHeight(available: h - 15 * s, ratio: ratio, minimum: 16 * s)
-                setCompactLabelFont(base: 11 * s, height: labelHeight, minimum: 16 * s, width: w - 16 * s,
-                                    shrink: prefs.effectiveLongLabelStyle == .shrink)
+                var labelHeight = Self.labelHeight(available: h - 15 * s, ratio: ratio, minimum: 16 * s)
+                let shrunk = setCompactLabelFont(base: 11 * s, height: labelHeight, minimum: 16 * s, width: w - 16 * s,
+                                                 shrink: prefs.effectiveLongLabelStyle == .shrink)
+                // A label made smaller to fit gives the rest of its row back to the time, so no gap opens between them.
+                if shrunk, let font = compactLabel.font {
+                    labelHeight = max(16 * s, ceil(NSLayoutManager().defaultLineHeight(for: font)) + 2)
+                }
                 let atTop = prefs.effectiveCompactLabelPosition == .top
                 compactLabel.frame = NSRect(x: 8 * s, y: atTop ? 6 * s : h - 6 * s - labelHeight,
                                             width: w - 16 * s, height: labelHeight)
@@ -624,10 +628,12 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
     }
 
     /// The label's font grows with its row; with `shrink` a label too wide for `width` gets smaller to fit.
-    private func setCompactLabelFont(base: CGFloat, height: CGFloat, minimum: CGFloat, width: CGFloat, shrink: Bool) {
+    /// Returns whether it got smaller than its row.
+    private func setCompactLabelFont(base: CGFloat, height: CGFloat, minimum: CGFloat, width: CGFloat, shrink: Bool) -> Bool {
         // At the usual height the font is exactly the text-size font, so the defaults look as before.
-        var size = height <= minimum ? base
+        let rowSize = height <= minimum ? base
             : floor(CGFloat(LabelLayout.fontSize(baseSize: Double(base), height: Double(height), minimum: Double(minimum))))
+        var size = rowSize
         if shrink {
             let textWidth = (compactLabel.stringValue as NSString)
                 .size(withAttributes: [.font: NSFont.systemFont(ofSize: size, weight: .medium)]).width
@@ -635,6 +641,7 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
                                                        available: Double(width), smallest: 7))
         }
         if compactLabel.font?.pointSize != size { compactLabel.font = .systemFont(ofSize: size, weight: .medium) }
+        return size < rowSize
     }
 
     /// Field height for its text: one line is the usual 28pt, and it grows a line at a time to show all of it.
