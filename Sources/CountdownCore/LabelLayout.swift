@@ -14,4 +14,11 @@ public enum LabelLayout {
         guard minimum > 0 else { return baseSize }
         return baseSize * max(1, height / minimum)
     }
+
+    /// For `LongLabelStyle.shrink`: the font size at which text measuring `textWidth` at `size` fits `available`,
+    /// never larger than `size` nor smaller than `smallest` (past that the end is cut with "…").
+    public static func fittingFontSize(size: Double, textWidth: Double, available: Double, smallest: Double) -> Double {
+        guard textWidth > available, textWidth > 0 else { return size }
+        return max(min(smallest, size), (size * available / textWidth).rounded(.down))
+    }
 }

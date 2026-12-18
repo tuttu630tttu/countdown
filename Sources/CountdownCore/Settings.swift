@@ -31,9 +31,13 @@ public enum SettingsFile {
         Entry(name: "newTimer.opacity", kind: .number(\.appearance.opacity, Appearance.opacityRange, example: "0.7")),
         Entry(name: "newTimer.floating", kind: .bool(\.appearance.floating)),
         Entry(name: "timer.display", kind: choices(TimeDisplayMode.self, \.title)),
-        Entry(name: "timer.labelRatio", kind: .number(\.labelRatio, Preferences.labelRatioRange, example: "0.3")),
         Entry(name: "timer.pause", kind: .bool(\.pauseEnabled)),
         Entry(name: "compact.doubleClick", kind: choices(CompactDoubleClickAction.self, \.title)),
+        Entry(name: "compact.labelRatio", kind: .number(\.labelRatio, Preferences.labelRatioRange, example: "0.3")),
+        Entry(name: "compact.labelPosition", kind: choices(CompactLabelPosition.self, \.title)),
+        Entry(name: "compact.labelAlign", kind: choices(TextAlign.self, \.title)),
+        Entry(name: "compact.timeAlign", kind: choices(TextAlign.self, \.title)),
+        Entry(name: "compact.longLabel", kind: choices(LongLabelStyle.self, \.title)),
         Entry(name: "input.longInput", kind: choices(LongInputStyle.self, \.title)),
         Entry(name: "finish.sound", kind: .bool(\.soundEnabled)),
         Entry(name: "finish.notification", kind: .bool(\.notificationsEnabled)),
@@ -49,6 +53,10 @@ public enum SettingsFile {
         case "timer.display": return preferences.effectiveDisplayMode.rawValue
         case "compact.doubleClick": return preferences.effectiveCompactDoubleClickAction.rawValue
         case "input.longInput": return preferences.effectiveLongInputStyle.rawValue
+        case "compact.labelPosition": return preferences.effectiveCompactLabelPosition.rawValue
+        case "compact.labelAlign": return preferences.effectiveCompactLabelAlignment.rawValue
+        case "compact.timeAlign": return preferences.effectiveCompactTimeAlignment.rawValue
+        case "compact.longLabel": return preferences.effectiveLongLabelStyle.rawValue
         default: return ""
         }
     }
@@ -61,6 +69,10 @@ public enum SettingsFile {
             preferences.showSeconds = preferences.displayMode == .seconds
         case "compact.doubleClick": preferences.compactDoubleClickAction = CompactDoubleClickAction(rawValue: value)!
         case "input.longInput": preferences.longInputStyle = LongInputStyle(rawValue: value)!
+        case "compact.labelPosition": preferences.compactLabelPosition = CompactLabelPosition(rawValue: value)!
+        case "compact.labelAlign": preferences.compactLabelAlignment = TextAlign(rawValue: value)!
+        case "compact.timeAlign": preferences.compactTimeAlignment = TextAlign(rawValue: value)!
+        case "compact.longLabel": preferences.longLabelStyle = LongLabelStyle(rawValue: value)!
         default: break
         }
     }
@@ -100,6 +112,10 @@ public enum SettingsFile {
         preferences.compactDoubleClickAction = preferences.effectiveCompactDoubleClickAction
         preferences.longInputStyle = preferences.effectiveLongInputStyle
         preferences.labelRatio = preferences.labelRatio
+        preferences.compactLabelPosition = preferences.effectiveCompactLabelPosition
+        preferences.compactLabelAlignment = preferences.effectiveCompactLabelAlignment
+        preferences.compactTimeAlignment = preferences.effectiveCompactTimeAlignment
+        preferences.longLabelStyle = preferences.effectiveLongLabelStyle
         for (name, value) in object.sorted(by: { $0.key < $1.key }) {
             guard let entry = entries.first(where: { $0.name == name }) else {
                 throw SettingsError("「\(name)」という設定はありません。使える名前: " + names.joined(separator: "、"))

@@ -88,13 +88,17 @@ open dist/Countdown.app
 **一般**
 - 新しい窓の色・不透明度・最前面表示。「開いているタイマーにも適用」で、いま開いている窓にもまとめて反映できます。
 - 時間の表示：分／時:分:秒／自動。
-- ラベルの大きさ：窓の高さのうちラベルが使う割合（標準〜60%）。右に動かすほどラベルが大きく、残り時間が小さくなります。標準はいつもの小さいラベルです。時間を入力している間はラベルは小さいままです。
 - 終了時の音・システム通知・紙吹雪。
 - オートメーションとキーボードショートカットの画面を開くボタン。
 
 **詳細**
 - 相対時間の一時停止機能。
 - 小窓のダブルクリック：クリックした場所に合わせる／常に時間を編集／常にラベルを編集。
+- 小窓（操作UIを隠したとき）の表示：
+  - ラベルの大きさ：小窓の高さのうちラベルが使う割合（標準〜60%）。右に動かすほどラベルが大きく、残り時間が小さくなります。標準はいつもの小さいラベルです。
+  - ラベルの位置：時間の上／下。
+  - ラベルの揃え・時間の揃え：左／中央／右。
+  - 長いラベル：「…」で省略／自動で縮小。
 - 長い入力：1行に入りきらないコマンドは折り返して全体を表示します。窓ごと下に伸ばす（初期設定）か、窓の大きさはそのままで下のヒントやボタンの上に重ねて伸ばすかを選べます。
 - settings.json を開くボタンと保存先。
 
@@ -110,9 +114,13 @@ open dist/Countdown.app
   "newTimer.opacity": 0.70,
   "newTimer.floating": true,
   "timer.display": "minutes",
-  "timer.labelRatio": 0.00,
   "timer.pause": false,
   "compact.doubleClick": "clickedArea",
+  "compact.labelRatio": 0.00,
+  "compact.labelPosition": "top",
+  "compact.labelAlign": "center",
+  "compact.timeAlign": "center",
+  "compact.longLabel": "truncate",
   "input.longInput": "growWindow",
   "finish.sound": false,
   "finish.notification": false,
@@ -125,8 +133,11 @@ open dist/Countdown.app
 | `newTimer.color` | `"yellow"` `"mint"` `"blue"` `"pink"` `"purple"` `"neutral"` |
 | `newTimer.opacity` | 0.15〜1 の数 |
 | `timer.display` | `"minutes"`（分）`"seconds"`（時:分:秒）`"automatic"`（自動） |
-| `timer.labelRatio` | 0〜0.6 の数。窓の高さのうちラベルが使う割合（0 はいつもの小さいラベル。例: 0.3 で約3割） |
 | `compact.doubleClick` | `"clickedArea"`（クリックした場所に合わせる）`"time"` `"label"` |
+| `compact.labelRatio` | 0〜0.6 の数。小窓の高さのうちラベルが使う割合（0 はいつもの小さいラベル。例: 0.3 で約3割） |
+| `compact.labelPosition` | `"top"`（時間の上）`"bottom"`（時間の下） |
+| `compact.labelAlign` `compact.timeAlign` | `"left"` `"center"` `"right"` |
+| `compact.longLabel` | `"truncate"`（…で省略）`"shrink"`（自動で縮小） |
 | `input.longInput` | `"growWindow"`（窓ごと伸ばす）`"overlay"`（窓の中で重ねる） |
 | そのほか | `true` か `false` |
 

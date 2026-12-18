@@ -54,6 +54,46 @@ public enum LongInputStyle: String, Codable, CaseIterable {
     }
 }
 
+/// Where a compact window puts the label, relative to the time.
+public enum CompactLabelPosition: String, Codable, CaseIterable {
+    case top, bottom
+
+    public var title: String {
+        switch self {
+        case .top: return "時間の上"
+        case .bottom: return "時間の下"
+        }
+    }
+}
+
+/// Horizontal alignment of a line of text.
+public enum TextAlign: String, Codable, CaseIterable {
+    case left, center, right
+
+    public var title: String {
+        switch self {
+        case .left: return "左"
+        case .center: return "中央"
+        case .right: return "右"
+        }
+    }
+}
+
+/// What a compact window does with a label too long for its width.
+public enum LongLabelStyle: String, Codable, CaseIterable {
+    /// Cut the end and show "…".
+    case truncate
+    /// Make the text smaller until it fits.
+    case shrink
+
+    public var title: String {
+        switch self {
+        case .truncate: return "…で省略"
+        case .shrink: return "自動で縮小"
+        }
+    }
+}
+
 /// The ⌘, settings. Kept in settings.json (`SettingsFile`); older versions kept them in state.json.
 public struct Preferences: Codable, Equatable {
     public var appearance = Appearance()
@@ -64,14 +104,22 @@ public struct Preferences: Codable, Equatable {
     public var effectiveCompactDoubleClickAction: CompactDoubleClickAction { compactDoubleClickAction ?? .clickedArea }
     public var longInputStyle: LongInputStyle?
     public var effectiveLongInputStyle: LongInputStyle { longInputStyle ?? .growWindow }
-    /// How much of the height for the label and the time the label may take, 0...`labelRatioRange` upper bound.
-    /// 0 keeps the label at its usual small size; the label never shrinks below that size.
+    /// How much of a compact window's height the label may take, within `labelRatioRange`. 0 keeps the label at
+    /// its usual small size; the label never shrinks below that size.
     public var labelRatioSetting: Double?
     public var labelRatio: Double {
         get { labelRatioSetting ?? 0 }
         set { labelRatioSetting = newValue }
     }
     public static let labelRatioRange: ClosedRange<Double> = 0...0.6
+    public var compactLabelPosition: CompactLabelPosition?
+    public var effectiveCompactLabelPosition: CompactLabelPosition { compactLabelPosition ?? .top }
+    public var compactLabelAlignment: TextAlign?
+    public var effectiveCompactLabelAlignment: TextAlign { compactLabelAlignment ?? .center }
+    public var compactTimeAlignment: TextAlign?
+    public var effectiveCompactTimeAlignment: TextAlign { compactTimeAlignment ?? .center }
+    public var longLabelStyle: LongLabelStyle?
+    public var effectiveLongLabelStyle: LongLabelStyle { longLabelStyle ?? .truncate }
     public var pauseEnabled = false
     public var soundEnabled = false
     public var notificationsEnabled = false

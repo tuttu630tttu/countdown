@@ -13,6 +13,10 @@ final class SettingsController: NSWindowController {
     private let labelRatio = NSSlider(value: 0, minValue: Preferences.labelRatioRange.lowerBound,
                                       maxValue: Preferences.labelRatioRange.upperBound, target: nil, action: nil)
     private let labelRatioLabel = NSTextField(labelWithString: "")
+    private let labelPosition = NSPopUpButton()
+    private let labelAlign = NSPopUpButton()
+    private let timeAlign = NSPopUpButton()
+    private let longLabel = NSPopUpButton()
     private let doubleClickAction = NSPopUpButton()
     private let longInput = NSPopUpButton()
     private let pause = NSButton(checkboxWithTitle: "相対時間の一時停止を有効にする", target: nil, action: nil)
@@ -66,14 +70,6 @@ final class SettingsController: NSWindowController {
             let displayRow = NSStackView(views: [NSTextField(labelWithString: "残り時間の表示"), displayMode])
             displayRow.spacing = 16
             stack.addArrangedSubview(displayRow)
-            labelRatio.setAccessibilityLabel("ラベルの大きさ")
-            labelRatio.toolTip = "窓の高さのうちラベルが使う割合。左端はいつもの小さいラベルで、右に動かすほどラベルが大きく、時間が小さくなります。"
-            labelRatio.isContinuous = true
-            let labelRatioRow = NSStackView(views: [labelRatioLabel, labelRatio])
-            labelRatioRow.spacing = 12
-            labelRatio.widthAnchor.constraint(equalToConstant: 156).isActive = true
-            labelRatioLabel.widthAnchor.constraint(equalToConstant: 145).isActive = true
-            stack.addArrangedSubview(labelRatioRow)
             for control in [sound, notifications, confetti] { stack.addArrangedSubview(control) }
             let footer = NSTextField(wrappingLabelWithString: "音・通知・紙吹雪は初期OFFです。\nスリープ中に終了した場合は、復帰後の終了表示のみ。")
             footer.font = .systemFont(ofSize: 11)
@@ -99,6 +95,31 @@ final class SettingsController: NSWindowController {
             let clickRow = NSStackView(views: [NSTextField(labelWithString: "小窓の操作"), doubleClickAction])
             clickRow.spacing = 12
             advanced.addArrangedSubview(clickRow)
+            // The compact window (⇧⌘U) only: the full window keeps its fixed layout for typing.
+            let compactHeading = NSTextField(labelWithString: "小窓（操作UIを隠したとき）の表示")
+            compactHeading.font = .systemFont(ofSize: 13, weight: .semibold)
+            advanced.addArrangedSubview(compactHeading)
+            labelRatio.setAccessibilityLabel("ラベルの大きさ")
+            labelRatio.toolTip = "小窓の高さのうちラベルが使う割合。左端はいつもの小さいラベルで、右に動かすほどラベルが大きく、時間が小さくなります。"
+            labelRatio.isContinuous = true
+            let labelRatioRow = NSStackView(views: [labelRatioLabel, labelRatio])
+            labelRatioRow.spacing = 12
+            labelRatio.widthAnchor.constraint(equalToConstant: 156).isActive = true
+            labelRatioLabel.widthAnchor.constraint(equalToConstant: 145).isActive = true
+            advanced.addArrangedSubview(labelRatioRow)
+            for (popUp, title, items) in [
+                (labelPosition, "ラベルの位置", CompactLabelPosition.allCases.map(\.title)),
+                (labelAlign, "ラベルの揃え", TextAlign.allCases.map(\.title)),
+                (timeAlign, "時間の揃え", TextAlign.allCases.map(\.title)),
+                (longLabel, "長いラベル", LongLabelStyle.allCases.map(\.title))
+            ] {
+                popUp.addItems(withTitles: items)
+                popUp.setAccessibilityLabel(title)
+                let row = NSStackView(views: [NSTextField(labelWithString: title), popUp])
+                row.spacing = 12
+                advanced.addArrangedSubview(row)
+            }
+            longLabel.toolTip = "ラベルが小窓の幅に入りきらないとき、末尾を「…」で省略するか、文字を小さくして全部表示するか。"
             longInput.addItems(withTitles: LongInputStyle.allCases.map(\.title))
             longInput.setAccessibilityLabel("長い入力の表示")
             longInput.toolTip = "入力が1行に入りきらないとき、窓を下に伸ばすか、窓の大きさはそのままで下のヒントやボタンの上に重ねるか。"
@@ -150,7 +171,7 @@ final class SettingsController: NSWindowController {
                 stack.topAnchor.constraint(equalTo: window.contentView!.topAnchor, constant: 24)
             ])
         }
-        for control in [colors, opacity, floating, displayMode, labelRatio, doubleClickAction, longInput, pause, sound, notifications, confetti] as [NSControl] {
+        for control in [colors, opacity, floating, displayMode, labelRatio, labelPosition, labelAlign, timeAlign, longLabel, doubleClickAction, longInput, pause, sound, notifications, confetti] as [NSControl] {
             control.target = self
             control.action = #selector(changed(_:))
         }
@@ -174,6 +195,10 @@ final class SettingsController: NSWindowController {
             displayMode.selectItem(at: TimeDisplayMode.allCases.firstIndex(of: prefs.effectiveDisplayMode) ?? 0)
             labelRatio.doubleValue = prefs.labelRatio
             labelRatioLabel.stringValue = Self.labelRatioTitle(prefs.labelRatio)
+            labelPosition.selectItem(at: CompactLabelPosition.allCases.firstIndex(of: prefs.effectiveCompactLabelPosition) ?? 0)
+            labelAlign.selectItem(at: TextAlign.allCases.firstIndex(of: prefs.effectiveCompactLabelAlignment) ?? 0)
+            timeAlign.selectItem(at: TextAlign.allCases.firstIndex(of: prefs.effectiveCompactTimeAlignment) ?? 0)
+            longLabel.selectItem(at: LongLabelStyle.allCases.firstIndex(of: prefs.effectiveLongLabelStyle) ?? 0)
             doubleClickAction.selectItem(at: CompactDoubleClickAction.allCases.firstIndex(of: prefs.effectiveCompactDoubleClickAction) ?? 0)
             longInput.selectItem(at: LongInputStyle.allCases.firstIndex(of: prefs.effectiveLongInputStyle) ?? 0)
             if let error = app.settingsError {
@@ -264,6 +289,10 @@ final class SettingsController: NSWindowController {
             let ratio = (labelRatio.doubleValue * 100).rounded() / 100
             prefs.labelRatio = ratio < 0.03 ? 0 : ratio
             labelRatioLabel.stringValue = Self.labelRatioTitle(prefs.labelRatio)
+            prefs.compactLabelPosition = CompactLabelPosition.allCases[max(0, labelPosition.indexOfSelectedItem)]
+            prefs.compactLabelAlignment = TextAlign.allCases[max(0, labelAlign.indexOfSelectedItem)]
+            prefs.compactTimeAlignment = TextAlign.allCases[max(0, timeAlign.indexOfSelectedItem)]
+            prefs.longLabelStyle = LongLabelStyle.allCases[max(0, longLabel.indexOfSelectedItem)]
             prefs.compactDoubleClickAction = CompactDoubleClickAction.allCases[max(0, doubleClickAction.indexOfSelectedItem)]
             prefs.longInputStyle = LongInputStyle.allCases[max(0, longInput.indexOfSelectedItem)]
             prefs.pauseEnabled = pause.state == .on
