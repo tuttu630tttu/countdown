@@ -1,7 +1,7 @@
 import AppKit
 import CountdownCore
 
-final class SettingsController: NSWindowController {
+final class SettingsController: NSWindowController, NSTextFieldDelegate {
     unowned let app: AppController
     let noteID: UUID?
     private let colors = NSPopUpButton()
@@ -17,6 +17,8 @@ final class SettingsController: NSWindowController {
     private let notifications = NSButton(checkboxWithTitle: "終了時にシステム通知を出す", target: nil, action: nil)
     private let confetti = NSButton(checkboxWithTitle: "終了時に窓の中へ紙吹雪を出す", target: nil, action: nil)
     private let fileStatus = NSTextField(wrappingLabelWithString: "")
+    private let timeFormat = NSTextField()
+    private let timeFormatStatus = NSTextField(wrappingLabelWithString: "")
     private let tabs = NSSegmentedControl()
     private weak var general: NSStackView?
     private let advanced = NSStackView()
@@ -94,6 +96,17 @@ final class SettingsController: NSWindowController {
             let longInputRow = NSStackView(views: [NSTextField(labelWithString: "長い入力"), longInput])
             longInputRow.spacing = 12
             advanced.addArrangedSubview(longInputRow)
+            timeFormat.placeholderString = "例: H:MM:SS　[H時間]M分"
+            timeFormat.setAccessibilityLabel("残り時間の書式")
+            timeFormat.toolTip = "D=日 H=時 M=分 S=秒。HH のように重ねると0で桁をそろえます。M/30 で30分刻みに切り上げ、#30M で30分が何個分残っているかを出します（#30M.00 で小数2桁）。[ ] で囲んだ部分は0のとき隠します。記号の文字そのものは '...' で囲みます。空にすると一般タブの「残り時間の表示」に従います。"
+            timeFormat.delegate = self
+            timeFormat.widthAnchor.constraint(equalToConstant: 200).isActive = true
+            let formatRow = NSStackView(views: [NSTextField(labelWithString: "残り時間の書式"), timeFormat])
+            formatRow.spacing = 12
+            advanced.addArrangedSubview(formatRow)
+            timeFormatStatus.font = .systemFont(ofSize: 11)
+            timeFormatStatus.preferredMaxLayoutWidth = 322
+            advanced.addArrangedSubview(timeFormatStatus)
             let fileHeading = NSTextField(labelWithString: "設定ファイル")
             fileHeading.font = .systemFont(ofSize: 13, weight: .semibold)
             advanced.addArrangedSubview(fileHeading)
@@ -163,6 +176,9 @@ final class SettingsController: NSWindowController {
             displayMode.selectItem(at: TimeDisplayMode.allCases.firstIndex(of: prefs.effectiveDisplayMode) ?? 0)
             doubleClickAction.selectItem(at: CompactDoubleClickAction.allCases.firstIndex(of: prefs.effectiveCompactDoubleClickAction) ?? 0)
             longInput.selectItem(at: LongInputStyle.allCases.firstIndex(of: prefs.effectiveLongInputStyle) ?? 0)
+            // Typing in the field saves as it goes; reloading then must not move the caret.
+            if timeFormat.currentEditor() == nil { timeFormat.stringValue = prefs.timeFormat ?? "" }
+            showTimeFormat(timeFormat.stringValue)
             if let error = app.settingsError {
                 fileStatus.stringValue = "settings.json を読み込めませんでした。直すまで、この画面の変更はファイルに書きません。\n" + error
                 fileStatus.textColor = .systemRed
@@ -176,6 +192,39 @@ final class SettingsController: NSWindowController {
         sound.state = prefs.soundEnabled ? .on : .off
         notifications.state = prefs.notificationsEnabled ? .on : .off
         confetti.state = prefs.confettiEnabled ? .on : .off
+    }
+
+    /// The preview of the format in the field, or what is wrong with it. A format also overrides 残り時間の表示.
+    private func showTimeFormat(_ pattern: String) {
+        let usesFormat = !pattern.isEmpty && (try? TimeFormat(pattern)) != nil
+        displayMode.isEnabled = !usesFormat
+        displayMode.toolTip = usesFormat ? "詳細タブの「残り時間の書式」が優先されています。" : nil
+        if pattern.isEmpty {
+            timeFormatStatus.stringValue = "空のときは一般タブの「残り時間の表示」に従います。D=日 H=時 M=分 S=秒（例: H:MM:SS）"
+            timeFormatStatus.textColor = .secondaryLabelColor
+            return
+        }
+        do {
+            let format = try TimeFormat(pattern)
+            let samples: [(String, TimeInterval)] = [("1時間5分9秒", 3909), ("2分30秒", 150), ("1日2時間", 93600)]
+            // One sample per line, so a line never breaks inside a time.
+            timeFormatStatus.stringValue = "見え方:\n" + samples.map { "　\($0.0) → \(format.text(seconds: $0.1))" }.joined(separator: "\n")
+            timeFormatStatus.textColor = .secondaryLabelColor
+        } catch {
+            timeFormatStatus.stringValue = ((error as? SettingsError)?.message ?? "\(error)") + "\n直すまで、今までの表示のままです。"
+            timeFormatStatus.textColor = .systemRed
+        }
+    }
+
+    func controlTextDidChange(_ notification: Notification) {
+        guard (notification.object as? NSTextField) === timeFormat else { return }
+        let pattern = timeFormat.stringValue
+        showTimeFormat(pattern)
+        fitToContents()
+        guard pattern.isEmpty || (try? TimeFormat(pattern)) != nil else { return }
+        var prefs = app.preferences
+        prefs.timeFormat = pattern.isEmpty ? nil : pattern
+        if prefs != app.preferences { app.preferencesChanged(prefs) }
     }
 
     /// The status line changes length (a path, or an error from settings.json), so the window follows its height,

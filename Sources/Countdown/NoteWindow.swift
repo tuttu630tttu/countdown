@@ -478,7 +478,7 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
         setIcon(pause, symbol: note.pausedRemaining == nil ? "pause.fill" : "play.fill",
                 label: note.pausedRemaining == nil ? "一時停止" : "再開")
         if let seconds = note.remaining(at: now) {
-            value.stringValue = RemainingTime.text(seconds: seconds, mode: app.preferences.effectiveDisplayMode)
+            value.stringValue = app.preferences.remainingText(seconds: seconds)
         }
         if compact || editingLabel {
             if note.isStopped { value.stringValue = "中止しました" }

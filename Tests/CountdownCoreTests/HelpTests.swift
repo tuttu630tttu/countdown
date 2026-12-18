@@ -17,6 +17,7 @@ import Foundation
         #expect(try help("help every") == .some(.every))
         #expect(try help("help hourly") == .some(.every))
         #expect(try help("help time") == .some(.time))
+        #expect(try help("help format") == .some(.format))
         for topic in HelpTopic.all {
             for name in topic.names { #expect(try help("help \(name)") == .some(topic), "Unexpected topic: \(name)") }
         }

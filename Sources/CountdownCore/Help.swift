@@ -37,6 +37,20 @@ public struct HelpTopic: Equatable, Sendable {
         「10:30まで講義 → 10m休憩 → 90m講義」のように、時刻と長さを混ぜられます。
         """)
 
+    public static let format = HelpTopic(names: ["format"], title: "残り時間の書式（timer.format）", body: """
+        settings.json の "timer.format"、または ⌘, の「詳細」→「残り時間の書式」で決めます。
+        D H M S → 日・時・分・秒（大文字だけ）
+        HH MM SS → 0で2桁にそろえる（5 → 05）
+        M/30 → 一番小さい単位を30刻みで切り上げる（S/10 なども可）
+        #30M → 30分が何個分残っているか（切り上げ。#2H なども可）。## で # 1文字
+        #30M.00 → 0の数だけ小数を出す（切り捨て、6桁まで）
+        [ ] → 中の値もそれより大きい単位も0なら隠す
+        '...' → 中の文字をそのまま表示（'' で ' 1文字）
+        一番大きい単位が残りをまとめて持ちます（M:SS なら2時間は 120:00）。D・H・M・S 以外の大文字はエラーです。
+        例（残り1時間5分9秒）: HH:MM:SS → 01:05:09　[H:]MM:SS → 1:05:09　[H時間]M分 → 1時間6分　あと#30Mコマ → あと3コマ
+        "" にすると timer.display（分・時:分:秒・自動）に従います。
+        """)
+
     public static let window = HelpTopic(names: ["window"], title: "窓の操作", body: """
         数字をダブルクリック → 時間を変更（確定するまで元のタイマーが進みます）
         ラベル欄でTab → 時間入力へ
@@ -54,10 +68,11 @@ public struct HelpTopic: Equatable, Sendable {
         ⌘, で設定画面を開きます。「一般」に窓の色・時間の表示・終了時の音など、「詳細」に一時停止・長い入力などがあります。
         設定は settings.json に入っていて、直接書き換えることもできます（「詳細」の「settings.json を開く」）。
         保存してCountdownに戻ると反映されます。
+        残り時間の表示は「分・時:分:秒・自動」から選ぶほか、書式で自由な形にもできます（help format）。
         """)
 
     /// Every topic, in the order of the usage window.
-    public static let all: [HelpTopic] = [.time, .every, .automation, .window, .keys, .settings]
+    public static let all: [HelpTopic] = [.time, .every, .automation, .format, .window, .keys, .settings]
 
     public static func named(_ name: some StringProtocol) -> HelpTopic? {
         all.first { $0.names.contains(String(name)) }
