@@ -11,7 +11,8 @@ import Foundation
 /// - The remaining time is rounded up to the smallest unit in the format, as the built-in displays do.
 /// - `/N` after the smallest unit rounds it up in steps of N: `[H時間]M/30分` shows 1時間23分 as `1時間30分`.
 /// - `#N` and a letter counts how many blocks of that length are left, rounded up: `#30M` is the number of
-///   30-minute blocks (`3` for 1時間23分). `##` is one `#`.
+///   30-minute blocks (`3` for 1時間23分). `##` is one `#`. `.00` right after it shows that many decimals,
+///   cut off: `#30M.00` is `2.76`.
 /// - `[...]` is left out while the time it holds, together with every larger unit, is zero: `[H時間]M分` shows
 ///   `5分` and `1時間5分`. A part with only a `#` count is left out while the count is zero.
 public struct TimeFormat: Equatable {
@@ -39,7 +40,7 @@ public struct TimeFormat: Equatable {
         case text(String)
         case field(Unit, digits: Int, step: Int)
         /// How many blocks of `span` seconds are left.
-        case count(span: Int, digits: Int)
+        case count(span: Int, digits: Int, decimals: Int)
         case optional([Part])
     }
 
@@ -104,7 +105,18 @@ public struct TimeFormat: Equatable {
                 guard size > 0, size <= 1_000_000 else {
                     throw SettingsError("「#\(size)\(letter)」の数は 1 以上にしてください。")
                 }
-                append(.count(span: size * unit.rawValue, digits: repeats(of: letter)))
+                let digits = repeats(of: letter)
+                // `.00` right after the count: that many decimals, cut off rather than rounded up.
+                var decimals = 0
+                if characters.first == ".", characters.dropFirst().first == "0" {
+                    characters.removeFirst()
+                    while characters.first == "0" {
+                        characters.removeFirst()
+                        decimals += 1
+                    }
+                    guard decimals <= 6 else { throw SettingsError("小数は6桁までにしてください。") }
+                }
+                append(.count(span: size * unit.rawValue, digits: digits, decimals: decimals))
             case "'":
                 if characters.first == "'" {
                     characters.removeFirst()
@@ -199,7 +211,19 @@ public struct TimeFormat: Equatable {
         // The time in whole seconds, rounded up to the smallest unit shown (and its step).
         let grain = (units.first?.rawValue ?? 1) * step
         let total = Int(ceil(safe / Double(grain))) * grain
-        func count(span: Int) -> Int { Int(ceil(safe / Double(span))) }
+        /// Whole blocks are rounded up, so the last block reads 1 until the end. With decimals the count is cut off
+        /// instead, so it never shows more than is left. Returned scaled: 2.76 with two decimals is 276.
+        func count(span: Int, decimals: Int) -> Int {
+            guard decimals > 0 else { return Int(ceil(safe / Double(span))) }
+            let scaled = (safe * pow(10, Double(decimals)) / Double(span)).rounded(.down)
+            return scaled < 9e18 ? Int(scaled) : Int.max / 2
+        }
+        func decimal(_ scaled: Int, digits: Int, decimals: Int) -> String {
+            guard decimals > 0 else { return padded(scaled, digits) }
+            var unit = 1
+            for _ in 0..<decimals { unit *= 10 }
+            return padded(scaled / unit, digits) + "." + padded(scaled % unit, decimals)
+        }
         func padded(_ value: Int, _ digits: Int) -> String {
             let number = String(value)
             return String(repeating: "0", count: max(0, digits - number.count)) + number
@@ -217,15 +241,15 @@ public struct TimeFormat: Equatable {
                     return text
                 case .field(let unit, let digits, _):
                     return padded(value(of: unit), digits)
-                case .count(let span, let digits):
-                    return padded(count(span: span), digits)
+                case .count(let span, let digits, let decimals):
+                    return decimal(count(span: span, decimals: decimals), digits: digits, decimals: decimals)
                 case .optional(let inner):
                     let smallestInside = inner.compactMap { part -> Unit? in
                         if case .field(let unit, _, _) = part { return unit } else { return nil }
                     }.min()
                     if let smallestInside { return total / smallestInside.rawValue == 0 ? "" : render(inner) }
                     let counts = inner.compactMap { part -> Int? in
-                        if case .count(let span, _) = part { return count(span: span) } else { return nil }
+                        if case .count(let span, _, let decimals) = part { return count(span: span, decimals: decimals) } else { return nil }
                     }
                     return counts.allSatisfy { $0 == 0 } ? "" : render(inner)
                 }

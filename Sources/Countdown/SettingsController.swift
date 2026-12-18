@@ -98,7 +98,7 @@ final class SettingsController: NSWindowController, NSTextFieldDelegate {
             advanced.addArrangedSubview(longInputRow)
             timeFormat.placeholderString = "例: H:MM:SS　[H時間]M分"
             timeFormat.setAccessibilityLabel("残り時間の書式")
-            timeFormat.toolTip = "D=日 H=時 M=分 S=秒。HH のように重ねると0で桁をそろえます。M/30 で30分刻みに切り上げ、#30M で30分が何個分残っているかを出します。[ ] で囲んだ部分は0のとき隠します。記号の文字そのものは '...' で囲みます。空にすると一般タブの「残り時間の表示」に従います。"
+            timeFormat.toolTip = "D=日 H=時 M=分 S=秒。HH のように重ねると0で桁をそろえます。M/30 で30分刻みに切り上げ、#30M で30分が何個分残っているかを出します（#30M.00 で小数2桁）。[ ] で囲んだ部分は0のとき隠します。記号の文字そのものは '...' で囲みます。空にすると一般タブの「残り時間の表示」に従います。"
             timeFormat.delegate = self
             timeFormat.widthAnchor.constraint(equalToConstant: 200).isActive = true
             let formatRow = NSStackView(views: [NSTextField(labelWithString: "残り時間の書式"), timeFormat])

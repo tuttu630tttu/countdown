@@ -78,6 +78,20 @@ import Foundation
         #expect(try text("# M", 60) == "# 1")
     }
 
+    @Test func zerosAfterACountShowDecimals() throws {
+        #expect(try text("#30M.0'HD'", 3600 + 23 * 60) == "2.7HD")
+        #expect(try text("#30M.00", 3600 + 23 * 60) == "2.76")
+        #expect(try text("#30M.0000", 30 * 60) == "1.0000")
+        #expect(try text("#30M.00", 1) == "0.00")
+        #expect(try text("#30MM.0", 30 * 60 * 2.5) == "02.5")
+        // A dot not followed by 0 is plain text.
+        #expect(try text("#30M.", 60) == "1.")
+        #expect(try text("#30M.5", 60) == "1.5")
+        #expect(try text("[#30M.0コマ]M分", 60) == "0分")
+        #expect(try text("[#30M.0コマ]M分", 180) == "0.1コマ3分")
+        #expect(message("#30M.0000000").contains("6桁まで"))
+    }
+
     @Test func mistakesAreExplained() {
         #expect(message("H:MM:SS") == "")
         #expect(message("Q:MM").contains("「Q」は使えない記号"))
