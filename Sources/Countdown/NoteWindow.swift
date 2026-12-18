@@ -396,9 +396,12 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
             hint.stringValue = editingLabel ? "一時停止中" : "一時停止中 · 再開するまで時間は進みません"
         }
         else if let deadline = note.deadline {
-            let progress = note.repeating.map { "\($0.title) · \($0.progress)\n" }
-                ?? note.list.map { "\($0.title) · \($0.progress)\n" }
-                ?? note.automation.map { "\($0.definition.name) · \($0.currentIndex + 1)/\($0.deadlines.count)\n" } ?? ""
+            var progress = ""
+            if let run = note.repeating { progress = "\(run.title) · \(run.progress)\n" }
+            else if let run = note.list { progress = "\(run.title) · \(run.progress)\n" }
+            else if let run = note.automation {
+                progress = "\(run.definition.name) · \(run.currentIndex + 1)/\(run.deadlines.count)\n"
+            }
             hint.stringValue = progress + app.deadlineDescription(deadline) + " に終了"
         } else { hint.stringValue = "" }
         if editingLabel { hint.stringValue = [hint.stringValue, "Tabで時間入力"].filter { !$0.isEmpty }.joined(separator: "\n") }
