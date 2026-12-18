@@ -101,8 +101,12 @@ public struct TimerNote: Codable, Identifiable {
     // Optional fields keep state files created by 0.1 readable.
     public var controlsHidden: Bool?
     public var expandedFrame: WindowFrame?
-    /// Text size of this window (1 = 100%), changed with ⌘+ / ⌘− and ⌃⌘+ / ⌃⌘−.
+    /// Text size of the full window (1 = 100%), changed with ⌘+ / ⌘− and ⌃⌘+ / ⌃⌘−.
     public var textScale: Double?
+    /// Text size of the compact window (⇧⌘U), kept apart from `textScale` so each mode keeps its own size.
+    /// nil in files from before the split: the compact window then still uses `textScale`, and it is written
+    /// out (also as 1.0) the first time either size changes, so the two never move together again.
+    public var compactTextScale: Double?
     public var automation: AutomationRun?
     /// Set while the note runs `every` (or `hourly`), and kept after it ends or is stopped.
     public var repeating: RepeatRun?
@@ -112,7 +116,18 @@ public struct TimerNote: Codable, Identifiable {
     public var hourlyLimit: Int?
 
     public var isCompact: Bool { controlsHidden == true }
-    public var effectiveTextScale: Double { min(Zoom.maximum, max(Zoom.minimum, textScale ?? 1)) }
+    public var effectiveTextScale: Double { scale(compact: isCompact) }
+    /// Text size of the full (`compact` false) or the compact window, inside the zoom range.
+    public func scale(compact: Bool) -> Double {
+        let raw = compact ? compactTextScale ?? textScale : textScale
+        return min(Zoom.maximum, max(Zoom.minimum, raw ?? 1))
+    }
+    /// Sets the text size of the full or the compact window and leaves the other one as it is.
+    public mutating func setScale(_ scale: Double?, compact: Bool) {
+        if compactTextScale == nil { compactTextScale = scale(compact: true) }
+        if compact { compactTextScale = scale ?? 1 }
+        else { textScale = scale == 1 ? nil : scale }
+    }
     /// Relative times pause, also while repeating (`every 30m`). Clock-aligned repeats such as `hourly` do not.
     public var canPause: Bool { automation == nil && specification?.canPause == true }
     public var isRepeating: Bool { automation != nil || repeating?.stopped == false }

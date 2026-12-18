@@ -331,7 +331,7 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
         window.setFrameTopLeftPoint(NSPoint(x: bounds.maxX - window.frame.width - 24 - step, y: bounds.maxY - 24 - step))
     }
 
-    /// Text size of this window: 1 is 100%.
+    /// Text size of this window in its current mode (full or compact): 1 is 100%.
     var textScale: CGFloat { CGFloat(app.note(id)?.effectiveTextScale ?? 1) }
 
     static func minimumContentSize(compact: Bool, scale: CGFloat) -> NSSize {
@@ -375,7 +375,7 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
             resizeContent(by: direction > 0 ? 1.1 : 1 / 1.1)
         case .all where direction == 0:
             // ⌘0: 100% text and the size a new window has, also after resizing with the mouse.
-            app.modify(id) { $0.textScale = nil }
+            app.modify(id) { $0.setScale(nil, compact: $0.isCompact) }
             applyTextScale()
             let compact = app.note(id)?.isCompact == true
             setContentSize(compact ? NSSize(width: 176, height: 64) : NSSize(width: 286, height: 196))
@@ -383,7 +383,7 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
         case .text, .all:
             let new = Zoom.step(old, by: direction)
             guard new != old else { NSSound.beep(); return } // already at 50% or 300%
-            app.modify(id) { $0.textScale = new == 1 ? nil : new }
+            app.modify(id) { $0.setScale(new, compact: $0.isCompact) }
             applyTextScale()
             if kind == .all { resizeContent(by: CGFloat(new / old)) }
             else {
@@ -753,14 +753,18 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
             $0.controlsHidden = compact
         }
         (window as? CountdownWindow)?.setCompactMode(compact)
-        window.contentMinSize = Self.minimumContentSize(compact: compact, scale: textScale)
+        // Each mode has its own text size: fonts and the smallest window switch to the new mode's.
+        applyTextScale()
         update(at: Date())
-        let size: NSSize
+        var size: NSSize
         if compact { size = NSSize(width: (176 * textScale).rounded(), height: (64 * textScale).rounded()) }
         else if let frame = note.expandedFrame {
             // Stored frame is an outer-window frame; convert back to content size.
             size = window.contentRect(forFrameRect: NSRect(x: 0, y: 0, width: frame.width, height: frame.height)).size
         } else { size = NSSize(width: (286 * textScale).rounded(), height: (196 * textScale).rounded()) }
+        // A frame saved before the sizes were split may be too small for the text; never go below the minimum.
+        size.width = max(size.width, window.contentMinSize.width)
+        size.height = max(size.height, window.contentMinSize.height)
         window.setContentSize(size)
         window.setFrameTopLeftPoint(topLeft)
         if let screen = window.screen {
