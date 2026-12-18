@@ -151,6 +151,35 @@ import Foundation
         data = try JSONSerialization.data(withJSONObject: object)
         #expect(try JSONDecoder().decode(TimerNote.self, from: data).effectiveTextScale == Zoom.maximum)
     }
+
+    @Test func compactAndFullWindowsKeepTheirOwnTextScale() {
+        var note = TimerNote()
+        note.setScale(1.5, compact: false)
+        #expect(note.scale(compact: false) == 1.5)
+        #expect(note.scale(compact: true) == 1)
+        note.setScale(2, compact: true)
+        #expect(note.scale(compact: true) == 2)
+        #expect(note.scale(compact: false) == 1.5)
+        note.setScale(nil, compact: false) // ⌘0 in the full window
+        #expect(note.textScale == nil)
+        #expect(note.scale(compact: true) == 2)
+        note.controlsHidden = true
+        #expect(note.effectiveTextScale == 2)
+    }
+
+    @Test func oldNotesSplitTheTextScaleOnTheFirstZoom() {
+        // Files from before the split have one size for both modes.
+        var note = TimerNote()
+        note.textScale = 1.5
+        #expect(note.scale(compact: true) == 1.5)
+        note.setScale(1.6, compact: false)
+        #expect(note.scale(compact: true) == 1.5) // stays where it was
+        var reset = TimerNote()
+        reset.textScale = 1.5
+        reset.setScale(nil, compact: true) // ⌘0 in the compact window
+        #expect(reset.compactTextScale == 1)
+        #expect(reset.scale(compact: false) == 1.5)
+    }
 }
 
 @Suite struct CommandSearchTests {
