@@ -14,6 +14,8 @@ public enum SettingsFile {
         case bool(WritableKeyPath<Preferences, Bool>)
         case choice([(value: String, title: String)])
         case number(WritableKeyPath<Preferences, Double>, ClosedRange<Double>, example: String)
+        /// Free text, checked by `TimeFormat` when it is not empty.
+        case timeFormat
     }
 
     private struct Entry {
@@ -31,6 +33,7 @@ public enum SettingsFile {
         Entry(name: "newTimer.opacity", kind: .number(\.appearance.opacity, Appearance.opacityRange, example: "0.7")),
         Entry(name: "newTimer.floating", kind: .bool(\.appearance.floating)),
         Entry(name: "timer.display", kind: choices(TimeDisplayMode.self, \.title)),
+        Entry(name: "timer.format", kind: .timeFormat),
         Entry(name: "timer.pause", kind: .bool(\.pauseEnabled)),
         Entry(name: "compact.doubleClick", kind: choices(CompactDoubleClickAction.self, \.title)),
         Entry(name: "compact.labelRatio", kind: .number(\.labelRatio, Preferences.labelRatioRange, example: "0.3")),
@@ -89,6 +92,7 @@ public enum SettingsFile {
                 // The slider gives long fractions; two decimals are what the settings window shows.
                 let rounded = (preferences[keyPath: path] * 100).rounded() / 100
                 value = String(format: "%.2f", rounded)
+            case .timeFormat: value = quoted(preferences.timeFormat ?? "")
             }
             return "  \(quoted(entry.name)): \(value)"
         }
@@ -134,6 +138,15 @@ public enum SettingsFile {
                 preferences[keyPath: path] = number
             case (.number(_, let range, let example), _):
                 throw SettingsError("「\(name)」は \(range.lowerBound) から \(range.upperBound) までの数で書いてください（例: \(example)）。")
+            case (.timeFormat, .string(let text)):
+                if !text.isEmpty {
+                    do { _ = try TimeFormat(text) } catch let error as SettingsError {
+                        throw SettingsError("「\(name)」: " + error.message)
+                    }
+                }
+                preferences.timeFormat = text.isEmpty ? nil : text
+            case (.timeFormat, _):
+                throw SettingsError("「\(name)」は \"H:MM:SS\" のように \" \" で囲んで書いてください。使わないときは \"\" です。")
             }
         }
         return preferences
