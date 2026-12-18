@@ -19,6 +19,7 @@ import Foundation
         preferences.appearance.opacity = 0.45
         preferences.appearance.floating = false
         preferences.displayMode = .automatic
+        preferences.timeFormat = "[H時間]MM'分'"
         preferences.compactDoubleClickAction = .label
         preferences.longInputStyle = .overlay
         preferences.pauseEnabled = true
@@ -33,6 +34,7 @@ import Foundation
         let text = String(decoding: SettingsFile.encode(Preferences()), as: UTF8.self)
         for name in SettingsFile.names { #expect(text.contains("\"\(name)\":")) }
         #expect(text.contains("\"timer.display\": \"minutes\""))
+        #expect(text.contains("\"timer.format\": \"\""))
         #expect(text.contains("\"newTimer.opacity\": 0.70"))
         #expect(text.contains("\"finish.sound\": false"))
         #expect(text.hasPrefix("{\n  \"newTimer.color\": \"yellow\",\n"))
@@ -151,5 +153,12 @@ import Foundation
         #expect(preferences.effectiveDisplayMode == .minutes)
         #expect(!preferences.soundEnabled && !preferences.notificationsEnabled)
         #expect(try store.data() == data)
+    }
+
+    @Test func timeFormatIsCheckedWhenRead() throws {
+        #expect(try decode(#"{ "timer.format": "H:MM:SS" }"#).timeFormat == "H:MM:SS")
+        #expect(try decode(#"{ "timer.format": "" }"#).timeFormat == nil)
+        #expect(message(#"{ "timer.format": "Q:MM" }"#).contains("「timer.format」: 「Q」は使えない記号"))
+        #expect(message(#"{ "timer.format": 12 }"#).contains("「timer.format」は"))
     }
 }

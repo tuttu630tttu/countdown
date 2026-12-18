@@ -60,6 +60,15 @@ public struct Preferences: Codable, Equatable {
     public var showSeconds = false
     public var displayMode: TimeDisplayMode?
     public var effectiveDisplayMode: TimeDisplayMode { displayMode ?? (showSeconds ? .seconds : .minutes) }
+    /// settings.json `"timer.format"`, such as `"H:MM:SS"`. Empty or missing means `displayMode` decides.
+    public var timeFormat: String?
+    /// The remaining time as the settings say: the format when one is set and valid, otherwise `displayMode`.
+    public func remainingText(seconds: TimeInterval) -> String {
+        if let pattern = timeFormat, !pattern.isEmpty, let format = try? TimeFormat(pattern) {
+            return format.text(seconds: seconds)
+        }
+        return RemainingTime.text(seconds: seconds, mode: effectiveDisplayMode)
+    }
     public var compactDoubleClickAction: CompactDoubleClickAction?
     public var effectiveCompactDoubleClickAction: CompactDoubleClickAction { compactDoubleClickAction ?? .clickedArea }
     public var longInputStyle: LongInputStyle?
