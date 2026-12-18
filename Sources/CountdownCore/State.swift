@@ -124,7 +124,7 @@ public struct TimerNote: Codable, Identifiable {
     }
     /// Sets the text size of the full or the compact window and leaves the other one as it is.
     public mutating func setScale(_ scale: Double?, compact: Bool) {
-        if compactTextScale == nil { compactTextScale = scale(compact: true) }
+        if compactTextScale == nil { compactTextScale = self.scale(compact: true) }
         if compact { compactTextScale = scale ?? 1 }
         else { textScale = scale == 1 ? nil : scale }
     }
