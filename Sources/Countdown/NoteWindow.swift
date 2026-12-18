@@ -747,9 +747,10 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
             window.setFrame(frame, display: false)
         }
         let topLeft = NSPoint(x: window.frame.minX, y: window.frame.maxY)
-        if compact { saveFrame() }
+        saveFrame()
+        // Each mode remembers its own window size, also one changed with ⌥⌘ / ⌃⌘ or the mouse.
         app.modify(id) {
-            if compact { $0.expandedFrame = $0.frame }
+            if compact { $0.expandedFrame = $0.frame } else { $0.compactFrame = $0.frame }
             $0.controlsHidden = compact
         }
         (window as? CountdownWindow)?.setCompactMode(compact)
@@ -757,7 +758,9 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
         applyTextScale()
         update(at: Date())
         var size: NSSize
-        if compact { size = NSSize(width: (176 * textScale).rounded(), height: (64 * textScale).rounded()) }
+        if compact, let frame = note.compactFrame {
+            size = window.contentRect(forFrameRect: NSRect(x: 0, y: 0, width: frame.width, height: frame.height)).size
+        } else if compact { size = NSSize(width: (176 * textScale).rounded(), height: (64 * textScale).rounded()) }
         else if let frame = note.expandedFrame {
             // Stored frame is an outer-window frame; convert back to content size.
             size = window.contentRect(forFrameRect: NSRect(x: 0, y: 0, width: frame.width, height: frame.height)).size

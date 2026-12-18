@@ -101,6 +101,8 @@ public struct TimerNote: Codable, Identifiable {
     // Optional fields keep state files created by 0.1 readable.
     public var controlsHidden: Bool?
     public var expandedFrame: WindowFrame?
+    /// The compact window's frame, saved when it goes back to the full window, so it comes back the same size.
+    public var compactFrame: WindowFrame?
     /// Text size of the full window (1 = 100%), changed with ⌘+ / ⌘− and ⌃⌘+ / ⌃⌘−.
     public var textScale: Double?
     /// Text size of the compact window (⇧⌘U), kept apart from `textScale` so each mode keeps its own size.
