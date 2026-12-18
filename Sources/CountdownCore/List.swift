@@ -10,9 +10,14 @@ public struct ListStep: Codable, Equatable {
     public var label: String
     /// Rounds this element runs: 1 for a plain time, N for `every -c N`, nil for `every` without `-c` (only last).
     public var rounds: Int?
+    /// For a clock time cut with `/` (`17:00/4`): how to cut it once the element starts.
+    /// The run then replaces this element with its pieces. Nil for everything else.
+    public var split: SplitRule?
 
-    public init(object: String, specification: TimeSpecification, label: String = "", rounds: Int? = 1) {
+    public init(object: String, specification: TimeSpecification, label: String = "", rounds: Int? = 1,
+                split: SplitRule? = nil) {
         self.object = object; self.specification = specification; self.label = label; self.rounds = rounds
+        self.split = split
     }
 }
 
@@ -20,7 +25,8 @@ public struct ListStep: Codable, Equatable {
 ///
 /// - `;` separates elements and `( )` groups them, as in a shell. Groups nest at most three deep.
 /// - `-l ラベル` labels an element or a group; an element without its own label takes its group's.
-/// - An element is a time (`25m`, `10:30`, `:00`) or `every`/`hourly` with a time.
+/// - An element is a time (`25m`, `10:30`, `:00`), a time cut with `/` (`2h/4`, see `SplitInput`),
+///   or `every`/`hourly` with a time.
 ///   `every` without `-c` never ends, so it may only be the last element.
 /// - Each element starts when the one before it ends, so a time means the next such time after that end.
 public struct ListRequest: Equatable {
@@ -33,10 +39,10 @@ public struct ListRequest: Equatable {
     public static let maximumDepth = 3
     public static let maximumLabelLength = 100
 
-    /// True when `text` uses list syntax: `;`, `( )` or a `-l` label.
+    /// True when `text` uses list syntax: `;`, `( )`, a `-l` label, or `/` that cuts a time (`2h/4`).
     /// Saved automation names are looked up before this, so a name containing these characters still works.
     public static func looksLikeList(_ text: String) -> Bool {
-        text.contains(where: { ";()".contains($0) })
+        text.contains(where: { ";()".contains($0) }) || SplitInput.looksLikeSplit(text)
             || text.split(whereSeparator: { $0.isWhitespace }).contains("-l")
     }
 
@@ -118,7 +124,7 @@ public struct ListRequest: Equatable {
                 if index < tokens.count, tokens[index] == .close, depth == 0 { throw ListInputError.unbalancedParentheses }
                 throw ListInputError.emptyElement
             }
-            return [try step(words, label: label)]
+            return try step(words, label: label)
         }
 
         /// Moves past the `)` that closes the group whose `(` was just read.
@@ -136,7 +142,7 @@ public struct ListRequest: Equatable {
             throw ListInputError.unbalancedParentheses
         }
 
-        func step(_ words: [String], label inherited: String) throws -> ListStep {
+        func step(_ words: [String], label inherited: String) throws -> [ListStep] {
             let (own, rest) = try ListRequest.label(in: words)
             let label = own ?? inherited
             guard let first = rest.first else { throw ListInputError.emptyElement }
@@ -144,16 +150,17 @@ public struct ListRequest: Equatable {
                 let line = try CommandInput.parse(words: Array(rest.dropFirst()), command: command)
                 if library.named(line.object) != nil { throw RepeatInputError.automationNotSupported }
                 let request = try RepeatRequest.parse(line)
-                return ListStep(object: request.object, specification: request.specification, label: label, rounds: request.limit)
+                return [ListStep(object: request.object, specification: request.specification, label: label, rounds: request.limit)]
             }
             if let option = rest.first(where: { CommandInput.optionName($0) != nil }) {
                 throw ListInputError.optionNeedsCommand(option)
             }
             let object = rest.joined(separator: " ")
             if library.named(object) != nil { throw ListInputError.automationNotSupported(object) }
+            if SplitInput.looksLikeSplit(object) { return try SplitInput.steps(object, label: label) }
             let specification = try TimeSpecification.parse(object)
             if case .date = specification { throw TimeInputError.invalid }
-            return ListStep(object: object, specification: specification, label: label)
+            return [ListStep(object: object, specification: specification, label: label)]
         }
     }
 
@@ -230,6 +237,18 @@ public struct ListRun: Codable, Equatable {
         steps[..<index].reduce(0) { $0 + ($1.rounds ?? 0) } + min(round, (current.rounds ?? Int.max) - 1) + 1
     }
 
+    /// What the progress line calls this run: the input itself for a lone split such as `2h/4`, otherwise リスト.
+    public var title: String {
+        let lone = !input.contains(where: { ";()".contains($0) }) && Set(steps.map(\.object)).count == 1
+        return lone && SplitInput.looksLikeSplit(steps[0].object) ? steps[0].object : "リスト"
+    }
+
+    /// Replaces the current element, when it is a clock time cut with `/`, with its pieces from `begin`.
+    mutating func resolveSplit(from begin: Date, calendar: Calendar) throws {
+        guard current.split != nil, round == 0 else { return }
+        steps.replaceSubrange(index...index, with: try SplitInput.resolve(current, from: begin, calendar: calendar))
+    }
+
     /// `2/5`, or `6回目` when the last element never ends.
     public var progress: String { total.map { "\(position)/\($0)" } ?? "\(position)回目" }
 
@@ -253,6 +272,7 @@ public struct ListRun: Codable, Equatable {
         var passed = 1
         while true {
             guard moveToNextRound() else { return (last, passed, true) }
+            try resolveSplit(from: last, calendar: calendar)
             if case .duration(let seconds) = current.specification, seconds > 0 {
                 let remaining = current.rounds.map { $0 - round } ?? Int.max
                 let ended = Int(min(max(0, now.timeIntervalSince(last) / seconds), Double(Int.max / 2)))
@@ -280,14 +300,18 @@ public struct ListRun: Codable, Equatable {
         index = 0
         round = 0
         stopped = false
+        let original = steps
         var begin = now
-        if case .clock = current.specification { begin = calendar.startOfDay(for: now).addingTimeInterval(-1) }
+        if current.split != nil { try resolveSplit(from: now, calendar: calendar) }
+        else if case .clock = current.specification { begin = calendar.startOfDay(for: now).addingTimeInterval(-1) }
         let first = try current.specification.deadline(from: begin, calendar: calendar)
         if first > now { return first }
         let result = try catchUp(from: first, now: now, calendar: calendar)
         guard result.finished else { return result.deadline }
+        steps = original
         index = 0
         round = 0
+        try resolveSplit(from: now, calendar: calendar)
         return try current.specification.deadline(from: now, calendar: calendar)
     }
 
@@ -297,6 +321,7 @@ public struct ListRun: Codable, Equatable {
         var run = self
         var last = try run.start(at: now, calendar: calendar)
         while run.moveToNextRound() {
+            try run.resolveSplit(from: last, calendar: calendar)
             if case .duration(let seconds) = run.current.specification, let rounds = run.current.rounds {
                 last = last.addingTimeInterval(seconds * Double(rounds - run.round))
                 run.round = rounds - 1

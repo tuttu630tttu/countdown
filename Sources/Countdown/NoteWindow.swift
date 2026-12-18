@@ -396,9 +396,12 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
             hint.stringValue = editingLabel ? "一時停止中" : "一時停止中 · 再開するまで時間は進みません"
         }
         else if let deadline = note.deadline {
-            let progress = note.repeating.map { "\($0.title) · \($0.progress)\n" }
-                ?? note.list.map { "リスト · \($0.progress)\n" }
-                ?? note.automation.map { "\($0.definition.name) · \($0.currentIndex + 1)/\($0.deadlines.count)\n" } ?? ""
+            var progress = ""
+            if let run = note.repeating { progress = "\(run.title) · \(run.progress)\n" }
+            else if let run = note.list { progress = "\(run.title) · \(run.progress)\n" }
+            else if let run = note.automation {
+                progress = "\(run.definition.name) · \(run.currentIndex + 1)/\(run.deadlines.count)\n"
+            }
             hint.stringValue = progress + app.deadlineDescription(deadline) + " に終了"
         } else { hint.stringValue = "" }
         if editingLabel { hint.stringValue = [hint.stringValue, "Tabで時間入力"].filter { !$0.isEmpty }.joined(separator: "\n") }
@@ -415,7 +418,7 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
         let raw = inputField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         do {
             if raw.isEmpty, app.state.previous == nil {
-                hint.stringValue = prefix + "17:45・3m・every 30m・25m; 5m・オートメーション名 · Enterで開始"
+                hint.stringValue = prefix + "17:45・3m・every 30m・25m; 5m・2h/4・オートメーション名 · Enterで開始"
                 return
             }
             switch try TimerRequest.resolve(raw, previous: app.state.previous, library: app.automations) {
@@ -434,10 +437,11 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
             case .list(let request):
                 var run = ListRun(request)
                 let first = try run.start(at: now)
-                let label = run.current.label.isEmpty ? run.current.object : run.current.label
+                let label = !run.current.label.isEmpty ? run.current.label
+                    : run.title == run.current.object ? "" : run.current.object
                 let end = try ListRun(request).lastDeadline(from: now).map { " · " + app.deadlineDescription($0) + " に終了" } ?? ""
                 hint.stringValue = prefix + (raw.isEmpty ? "Enterで \(request.input)\n" : "")
-                    + "リスト · \(run.progress) \(label) · " + app.deadlineDescription(first) + " まで" + end
+                    + "\(run.title) · \(run.progress)\(label.isEmpty ? "" : " " + label) · " + app.deadlineDescription(first) + " まで" + end
                     + (raw.isEmpty ? "" : " · Enterで開始")
             case .repeating(let request):
                 let run = RepeatRun(object: request.object, specification: request.specification, limit: request.limit)
