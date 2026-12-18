@@ -65,16 +65,17 @@ import Foundation
         #expect(try text("M/15", 0) == "0")
     }
 
-    @Test func percentCountsBlocksLeft() throws {
-        #expect(try text("あと%30Mコマ", 3600 + 23 * 60) == "あと3コマ")
-        #expect(try text("%30M", 30 * 60) == "1")
-        #expect(try text("%30M", 30 * 60 + 1) == "2")
-        #expect(try text("%1HH", 3600 * 3) == "03")
-        #expect(try text("%25M・MM:SS", 26 * 60) == "2・26:00")
-        #expect(try text("[残り%30M回 ]M分", 0) == "0分")
-        #expect(try text("[残り%30M回 ]M分", 60) == "残り1回 1分")
-        #expect(try text("100%% M", 60) == "100% 1")
-        #expect(try text("50%", 60) == "50%")
+    @Test func hashCountsBlocksLeft() throws {
+        #expect(try text("あと#30Mコマ", 3600 + 23 * 60) == "あと3コマ")
+        #expect(try text("#30M", 30 * 60) == "1")
+        #expect(try text("#30M", 30 * 60 + 1) == "2")
+        #expect(try text("#1HH", 3600 * 3) == "03")
+        #expect(try text("#25M・MM:SS", 26 * 60) == "2・26:00")
+        #expect(try text("[残り#30M回 ]M分", 0) == "0分")
+        #expect(try text("[残り#30M回 ]M分", 60) == "残り1回 1分")
+        #expect(try text("'No.'## #1M", 60) == "No.# 1")
+        #expect(try text("50% M", 60) == "50% 1")
+        #expect(try text("# M", 60) == "# 1")
     }
 
     @Test func mistakesAreExplained() {
@@ -91,8 +92,8 @@ import Foundation
         #expect(message("M/0").contains("1 以上"))
         #expect(message("H/2:MM").contains("一番小さい単位にだけ"))
         #expect(message("M/5 M/10").contains("2通り"))
-        #expect(message("%30").contains("%30M のように"))
-        #expect(message("%30x").contains("%30M のように"))
+        #expect(message("#30").contains("#30M のように"))
+        #expect(message("#30x").contains("#30M のように"))
     }
 
     @Test func preferencesUseTheFormatWhenItIsSet() {

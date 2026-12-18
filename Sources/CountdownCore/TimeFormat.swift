@@ -10,10 +10,10 @@ import Foundation
 /// - The largest unit in the format takes everything above it: `M:SS` shows two hours as `120:00`.
 /// - The remaining time is rounded up to the smallest unit in the format, as the built-in displays do.
 /// - `/N` after the smallest unit rounds it up in steps of N: `[H時間]M/30分` shows 1時間23分 as `1時間30分`.
-/// - `%N` and a letter counts how many blocks of that length are left, rounded up: `%30M` is the number of
-///   30-minute blocks (`3` for 1時間23分). `%%` is one `%`.
+/// - `#N` and a letter counts how many blocks of that length are left, rounded up: `#30M` is the number of
+///   30-minute blocks (`3` for 1時間23分). `##` is one `#`.
 /// - `[...]` is left out while the time it holds, together with every larger unit, is zero: `[H時間]M分` shows
-///   `5分` and `1時間5分`. A part with only a `%` count is left out while the count is zero.
+///   `5分` and `1時間5分`. A part with only a `#` count is left out while the count is zero.
 public struct TimeFormat: Equatable {
     public enum Unit: Int, CaseIterable, Comparable {
         case second = 1, minute = 60, hour = 3600, day = 86400
@@ -90,19 +90,19 @@ public struct TimeFormat: Equatable {
 
         while let character = characters.popFirst() {
             switch character {
-            case "%":
-                if characters.first == "%" {
+            case "#":
+                if characters.first == "#" {
                     characters.removeFirst()
-                    appendText("%")
+                    appendText("#")
                     continue
                 }
-                guard let size = number() else { appendText("%"); continue }
+                guard let size = number() else { appendText("#"); continue }
                 guard let letter = characters.first, let unit = Unit(letter: letter) else {
-                    throw SettingsError("「%」の後ろは %30M のように、数と D・H・M・S のどれかを続けてください（30分が何個分残っているか）。「%」そのものは %% と書きます。")
+                    throw SettingsError("「#」の後ろは #30M のように、数と D・H・M・S のどれかを続けてください（30分が何個分残っているか）。「#」そのものは ## と書きます。")
                 }
                 characters.removeFirst()
                 guard size > 0, size <= 1_000_000 else {
-                    throw SettingsError("「%\(size)\(letter)」の数は 1 以上にしてください。")
+                    throw SettingsError("「#\(size)\(letter)」の数は 1 以上にしてください。")
                 }
                 append(.count(span: size * unit.rawValue, digits: repeats(of: letter)))
             case "'":
