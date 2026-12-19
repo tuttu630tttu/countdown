@@ -10,12 +10,11 @@ final class SettingsController: NSWindowController, NSTextFieldDelegate {
     private let opacityLabel = NSTextField(labelWithString: "")
     private let floating = NSButton(checkboxWithTitle: "最前面に表示", target: nil, action: nil)
     private let displayMode = NSPopUpButton()
-    private let labelRatio = NSSlider(value: 0, minValue: Preferences.labelRatioRange.lowerBound,
-                                      maxValue: Preferences.labelRatioRange.upperBound, target: nil, action: nil)
-    private let labelRatioLabel = NSTextField(labelWithString: "")
-    private let labelScale = NSSlider(value: 1, minValue: Preferences.labelScaleRange.lowerBound,
-                                      maxValue: Preferences.labelScaleRange.upperBound, target: nil, action: nil)
-    private let labelScaleLabel = NSTextField(labelWithString: "")
+    /// One slider for both label settings: left of the middle mark makes the usual label smaller
+    /// (`compact.labelScale`), right of it gives the label a share of the height (`compact.labelRatio`).
+    private let labelSize = NSSlider(value: 0, minValue: Preferences.labelScaleRange.lowerBound - 1,
+                                     maxValue: Preferences.labelRatioRange.upperBound, target: nil, action: nil)
+    private let labelSizeLabel = NSTextField(labelWithString: "")
     private let labelPosition = NSPopUpButton()
     private let labelAlign = NSPopUpButton()
     private let timeAlign = NSPopUpButton()
@@ -104,22 +103,15 @@ final class SettingsController: NSWindowController, NSTextFieldDelegate {
             let compactHeading = NSTextField(labelWithString: "小窓（操作UIを隠したとき）の表示")
             compactHeading.font = .systemFont(ofSize: 13, weight: .semibold)
             advanced.addArrangedSubview(compactHeading)
-            labelRatio.setAccessibilityLabel("ラベルの大きさ")
-            labelRatio.toolTip = "小窓の高さのうちラベルが使う割合。左端はいつもの小さいラベルで、右に動かすほどラベルが大きく、時間が小さくなります。"
-            labelRatio.isContinuous = true
-            let labelRatioRow = NSStackView(views: [labelRatioLabel, labelRatio])
-            labelRatioRow.spacing = 12
-            labelRatio.widthAnchor.constraint(equalToConstant: 156).isActive = true
-            labelRatioLabel.widthAnchor.constraint(equalToConstant: 145).isActive = true
-            advanced.addArrangedSubview(labelRatioRow)
-            labelScale.setAccessibilityLabel("ラベルの文字の小ささ")
-            labelScale.toolTip = "いつものラベル（11pt）をどこまで小さくするか。右端が標準で、左へ動かすほど小さくなります（60%まで）。"
-            labelScale.isContinuous = true
-            let labelScaleRow = NSStackView(views: [labelScaleLabel, labelScale])
-            labelScaleRow.spacing = 12
-            labelScale.widthAnchor.constraint(equalToConstant: 156).isActive = true
-            labelScaleLabel.widthAnchor.constraint(equalToConstant: 145).isActive = true
-            advanced.addArrangedSubview(labelScaleRow)
+            labelSize.setAccessibilityLabel("ラベルの大きさ")
+            labelSize.toolTip = "真ん中の目盛りがいつものラベル。左へ動かすと文字が小さく（60%まで）、右へ動かすと小窓の高さのうちラベルが使う割合が増えて（60%まで）、時間が小さくなります。"
+            labelSize.isContinuous = true
+            labelSize.numberOfTickMarks = 11
+            let labelSizeRow = NSStackView(views: [labelSizeLabel, labelSize])
+            labelSizeRow.spacing = 12
+            labelSize.widthAnchor.constraint(equalToConstant: 156).isActive = true
+            labelSizeLabel.widthAnchor.constraint(equalToConstant: 145).isActive = true
+            advanced.addArrangedSubview(labelSizeRow)
             for (popUp, title, items) in [
                 (labelPosition, "ラベルの位置", CompactLabelPosition.allCases.map(\.title)),
                 (labelAlign, "ラベルの揃え", TextAlign.allCases.map(\.title)),
@@ -198,7 +190,7 @@ final class SettingsController: NSWindowController, NSTextFieldDelegate {
                 stack.topAnchor.constraint(equalTo: window.contentView!.topAnchor, constant: 24)
             ])
         }
-        for control in [colors, opacity, floating, displayMode, labelRatio, labelScale, labelPosition, labelAlign, timeAlign, longLabel, doubleClickAction, longInput, pause, sound, notifications, confetti] as [NSControl] {
+        for control in [colors, opacity, floating, displayMode, labelSize, labelPosition, labelAlign, timeAlign, longLabel, doubleClickAction, longInput, pause, sound, notifications, confetti] as [NSControl] {
             control.target = self
             control.action = #selector(changed(_:))
         }
@@ -220,10 +212,8 @@ final class SettingsController: NSWindowController, NSTextFieldDelegate {
         floating.state = look.floating ? .on : .off
         if noteID == nil {
             displayMode.selectItem(at: TimeDisplayMode.allCases.firstIndex(of: prefs.effectiveDisplayMode) ?? 0)
-            labelRatio.doubleValue = prefs.labelRatio
-            labelRatioLabel.stringValue = Self.labelRatioTitle(prefs.labelRatio)
-            labelScale.doubleValue = prefs.labelScale
-            labelScaleLabel.stringValue = Self.labelScaleTitle(prefs.labelScale)
+            labelSize.doubleValue = prefs.labelRatio > 0 ? prefs.labelRatio : prefs.labelScale - 1
+            labelSizeLabel.stringValue = Self.labelSizeTitle(prefs)
             labelPosition.selectItem(at: CompactLabelPosition.allCases.firstIndex(of: prefs.effectiveCompactLabelPosition) ?? 0)
             labelAlign.selectItem(at: TextAlign.allCases.firstIndex(of: prefs.effectiveCompactLabelAlignment) ?? 0)
             timeAlign.selectItem(at: TextAlign.allCases.firstIndex(of: prefs.effectiveCompactTimeAlignment) ?? 0)
@@ -248,45 +238,10 @@ final class SettingsController: NSWindowController, NSTextFieldDelegate {
         confetti.state = prefs.confettiEnabled ? .on : .off
     }
 
-    private static func labelScaleTitle(_ scale: Double) -> String {
-        scale >= 1 ? "最小の文字 標準" : "最小の文字 \(Int((scale * 100).rounded()))%"
-    }
-
-    private static func labelRatioTitle(_ ratio: Double) -> String {
-        ratio == 0 ? "ラベルの大きさ 標準" : "ラベルの大きさ \(Int((ratio * 100).rounded()))%"
-    }
-
-    /// The preview of the format in the field, or what is wrong with it. A format also overrides 残り時間の表示.
-    private func showTimeFormat(_ pattern: String) {
-        let usesFormat = !pattern.isEmpty && (try? TimeFormat(pattern)) != nil
-        displayMode.isEnabled = !usesFormat
-        displayMode.toolTip = usesFormat ? "詳細タブの「残り時間の書式」が優先されています。" : nil
-        if pattern.isEmpty {
-            timeFormatStatus.stringValue = "空のときは一般タブの「残り時間の表示」に従います。D=日 H=時 M=分 S=秒（例: H:MM:SS）"
-            timeFormatStatus.textColor = .secondaryLabelColor
-            return
-        }
-        do {
-            let format = try TimeFormat(pattern)
-            let samples: [(String, TimeInterval)] = [("1時間5分9秒", 3909), ("2分30秒", 150), ("1日2時間", 93600)]
-            // One sample per line, so a line never breaks inside a time.
-            timeFormatStatus.stringValue = "見え方:\n" + samples.map { "　\($0.0) → \(format.text(seconds: $0.1))" }.joined(separator: "\n")
-            timeFormatStatus.textColor = .secondaryLabelColor
-        } catch {
-            timeFormatStatus.stringValue = ((error as? SettingsError)?.message ?? "\(error)") + "\n直すまで、今までの表示のままです。"
-            timeFormatStatus.textColor = .systemRed
-        }
-    }
-
-    func controlTextDidChange(_ notification: Notification) {
-        guard (notification.object as? NSTextField) === timeFormat else { return }
-        let pattern = timeFormat.stringValue
-        showTimeFormat(pattern)
-        fitToContents()
-        guard pattern.isEmpty || (try? TimeFormat(pattern)) != nil else { return }
-        var prefs = app.preferences
-        prefs.timeFormat = pattern.isEmpty ? nil : pattern
-        if prefs != app.preferences { app.preferencesChanged(prefs) }
+    private static func labelSizeTitle(_ prefs: Preferences) -> String {
+        if prefs.labelRatio > 0 { return "ラベルの大きさ 高さの\(Int((prefs.labelRatio * 100).rounded()))%" }
+        if prefs.labelScale < 1 { return "ラベルの大きさ 小さめ \(Int((prefs.labelScale * 100).rounded()))%" }
+        return "ラベルの大きさ 標準"
     }
 
     /// The status line changes length (a path, or an error from settings.json), so the window follows its height,
@@ -355,12 +310,11 @@ final class SettingsController: NSWindowController, NSTextFieldDelegate {
             prefs.displayMode = TimeDisplayMode.allCases[max(0, displayMode.indexOfSelectedItem)]
             prefs.showSeconds = prefs.displayMode == .seconds
             // Two decimals, as settings.json keeps it; a slider near the left end snaps to the usual label.
-            let ratio = (labelRatio.doubleValue * 100).rounded() / 100
-            prefs.labelRatio = ratio < 0.03 ? 0 : ratio
-            labelRatioLabel.stringValue = Self.labelRatioTitle(prefs.labelRatio)
-            let scale = (labelScale.doubleValue * 100).rounded() / 100
-            prefs.labelScale = scale > 0.97 ? 1 : scale
-            labelScaleLabel.stringValue = Self.labelScaleTitle(prefs.labelScale)
+            // Two decimals, as settings.json keeps them; near the middle mark snaps to the usual label.
+            let size = (labelSize.doubleValue * 100).rounded() / 100
+            prefs.labelRatio = size >= 0.03 ? size : 0
+            prefs.labelScale = size <= -0.03 ? 1 + size : 1
+            labelSizeLabel.stringValue = Self.labelSizeTitle(prefs)
             prefs.compactLabelPosition = CompactLabelPosition.allCases[max(0, labelPosition.indexOfSelectedItem)]
             prefs.compactLabelAlignment = TextAlign.allCases[max(0, labelAlign.indexOfSelectedItem)]
             prefs.compactTimeAlignment = TextAlign.allCases[max(0, timeAlign.indexOfSelectedItem)]
