@@ -15,7 +15,6 @@ final class SettingsController: NSWindowController, NSTextFieldDelegate {
     private let labelSize = NSSlider(value: 0, minValue: Preferences.labelScaleRange.lowerBound - 1,
                                      maxValue: Preferences.labelRatioRange.upperBound, target: nil, action: nil)
     private let labelSizeLabel = NSTextField(labelWithString: "")
-    private let resetLabelSizeButton = NSButton(title: "ラベルの大きさを標準に戻す", target: nil, action: nil)
     private let labelPosition = NSPopUpButton()
     private let labelAlign = NSPopUpButton()
     private let timeAlign = NSPopUpButton()
@@ -108,18 +107,14 @@ final class SettingsController: NSWindowController, NSTextFieldDelegate {
             labelSize.toolTip = "真ん中の目盛りがいつものラベル。左へ動かすと文字が小さく（60%まで）、右へ動かすと小窓の高さのうちラベルが使う割合が増えて（60%まで）、時間が小さくなります。"
             labelSize.isContinuous = true
             labelSize.numberOfTickMarks = 11
+            // 10% steps, with 標準 on the middle mark: releasing near it always lands on 標準.
+            labelSize.allowsTickMarkValuesOnly = true
             let labelSizeRow = NSStackView(views: [labelSizeLabel, labelSize])
             labelSizeRow.spacing = 12
             // Wide enough for 「ラベルの大きさ 高さの60%」.
             labelSize.widthAnchor.constraint(equalToConstant: 130).isActive = true
             labelSizeLabel.widthAnchor.constraint(equalToConstant: 180).isActive = true
             advanced.addArrangedSubview(labelSizeRow)
-            resetLabelSizeButton.target = self
-            resetLabelSizeButton.action = #selector(resetLabelSize(_:))
-            resetLabelSizeButton.bezelStyle = .rounded
-            resetLabelSizeButton.controlSize = .small
-            resetLabelSizeButton.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
-            advanced.addArrangedSubview(resetLabelSizeButton)
             for (popUp, title, items) in [
                 (labelPosition, "ラベルの位置", CompactLabelPosition.allCases.map(\.title)),
                 (labelAlign, "ラベルの揃え", TextAlign.allCases.map(\.title)),
@@ -246,10 +241,8 @@ final class SettingsController: NSWindowController, NSTextFieldDelegate {
         confetti.state = prefs.confettiEnabled ? .on : .off
     }
 
-    /// The value next to the slider; the reset button is greyed out while the label is already the usual size.
     private func showLabelSize(_ prefs: Preferences) {
         labelSizeLabel.stringValue = Self.labelSizeTitle(prefs)
-        resetLabelSizeButton.isEnabled = prefs.labelRatio > 0 || prefs.labelScale < 1
     }
 
     private static func labelSizeTitle(_ prefs: Preferences) -> String {
@@ -317,11 +310,6 @@ final class SettingsController: NSWindowController, NSTextFieldDelegate {
         switchTab()
     }
 
-    @objc private func resetLabelSize(_ sender: Any?) {
-        labelSize.doubleValue = 0
-        changed(labelSize)
-    }
-
     @objc private func applyToOpenTimers() {
         let count = app.state.open.count
         guard count > 0 else { return }
@@ -361,11 +349,13 @@ final class SettingsController: NSWindowController, NSTextFieldDelegate {
             prefs.appearance = look
             prefs.displayMode = TimeDisplayMode.allCases[max(0, displayMode.indexOfSelectedItem)]
             prefs.showSeconds = prefs.displayMode == .seconds
-            // Two decimals, as settings.json keeps them; near the middle mark snaps to the usual label.
-            let size = (labelSize.doubleValue * 100).rounded() / 100
-            prefs.labelRatio = size >= 0.05 ? size : 0
-            prefs.labelScale = size <= -0.05 ? 1 + size : 1
-            if prefs.labelRatio == 0 && prefs.labelScale == 1 { labelSize.doubleValue = 0 }
+            // The slider stops on its marks; only moving it changes the values, so a value between marks written
+            // in settings.json survives changes to the other settings here.
+            if sender === labelSize {
+                let size = (labelSize.doubleValue * 100).rounded() / 100
+                prefs.labelRatio = max(0, size)
+                prefs.labelScale = 1 + min(0, size)
+            }
             showLabelSize(prefs)
             prefs.compactLabelPosition = CompactLabelPosition.allCases[max(0, labelPosition.indexOfSelectedItem)]
             prefs.compactLabelAlignment = TextAlign.allCases[max(0, labelAlign.indexOfSelectedItem)]
