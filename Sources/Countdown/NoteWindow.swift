@@ -656,14 +656,20 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
         while true {
             let font = NSFont.systemFont(ofSize: size, weight: .medium)
             compactLabel.font = font
+            // The height `n` lines take in the same kind of cell, insets included.
+            func linesHeight(_ n: Int) -> CGFloat {
+                let probe = NSTextFieldCell(textCell: Array(repeating: "あ", count: n).joined(separator: "\n"))
+                probe.font = font
+                probe.wraps = true
+                return ceil(probe.cellSize(forBounds: bounds).height)
+            }
+            // As many lines as the row holds, at least two, but never more than fit in `maxHeight`, so no line is
+            // drawn half outside the label.
             let lineHeight = ceil(NSLayoutManager().defaultLineHeight(for: font))
             lines = max(2, Int(min(height, maxHeight) / lineHeight))
+            while lines > 1 && linesHeight(lines) > maxHeight - 2 { lines -= 1 }
+            let room = linesHeight(lines)
             textHeight = ceil(compactLabel.cell?.cellSize(forBounds: bounds).height ?? 0)
-            // The height `lines` lines take in the same kind of cell, insets included.
-            let probe = NSTextFieldCell(textCell: Array(repeating: "あ", count: lines).joined(separator: "\n"))
-            probe.font = font
-            probe.wraps = true
-            let room = min(ceil(probe.cellSize(forBounds: bounds).height), maxHeight - 2)
             if textHeight <= room + 1 || size <= 7 { textHeight = min(textHeight, room); break }
             size = max(7, size - 0.5)
         }
