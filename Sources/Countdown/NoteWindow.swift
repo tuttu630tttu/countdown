@@ -640,22 +640,22 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
         // At the usual height the font is exactly the text-size font, so the defaults look as before.
         let rowSize = height <= minimum ? base
             : floor(CGFloat(LabelLayout.fontSize(baseSize: Double(base), height: Double(height), minimum: Double(minimum))))
-        compactLabel.maximumNumberOfLines = 1
-        compactLabel.cell?.wraps = false
-        compactLabel.lineBreakMode = .byTruncatingTail
         guard wrap else {
-            if compactLabel.font?.pointSize != rowSize { compactLabel.font = .systemFont(ofSize: rowSize, weight: .medium) }
+            setCompactLabelStyle(size: rowSize, lines: 1)
             return height
         }
-        // Measure with the label's own cell, so the test wraps exactly where the label will.
-        compactLabel.maximumNumberOfLines = 0
-        compactLabel.cell?.wraps = true
-        compactLabel.lineBreakMode = .byWordWrapping
+        // Measure with a separate cell set up like the label, so the test wraps where the label will, and the label
+        // itself changes once, at the end: changing it while measuring left half-drawn lines behind.
+        let measuring = NSTextFieldCell(textCell: compactLabel.stringValue)
+        measuring.alignment = compactLabel.alignment
+        measuring.wraps = true
+        measuring.lineBreakMode = .byWordWrapping
+        measuring.truncatesLastVisibleLine = false
         let bounds = NSRect(x: 0, y: 0, width: width, height: .greatestFiniteMagnitude)
         var size = rowSize, textHeight: CGFloat = 0, lines = 1
         while true {
             let font = NSFont.systemFont(ofSize: size, weight: .medium)
-            compactLabel.font = font
+            measuring.font = font
             // The height `n` lines take in the same kind of cell, insets included.
             func linesHeight(_ n: Int) -> CGFloat {
                 let probe = NSTextFieldCell(textCell: Array(repeating: "あ", count: n).joined(separator: "\n"))
@@ -669,16 +669,27 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
             lines = max(2, Int(min(height, maxHeight) / lineHeight))
             while lines > 1 && linesHeight(lines) > maxHeight - 2 { lines -= 1 }
             let room = linesHeight(lines)
-            textHeight = ceil(compactLabel.cell?.cellSize(forBounds: bounds).height ?? 0)
+            textHeight = ceil(measuring.cellSize(forBounds: bounds).height)
             if textHeight <= room + 1 || size <= 7 { textHeight = min(textHeight, room); break }
             size = max(7, size - 0.5)
         }
-        compactLabel.maximumNumberOfLines = lines
-        compactLabel.lineBreakMode = .byWordWrapping
-        compactLabel.cell?.truncatesLastVisibleLine = true
+        setCompactLabelStyle(size: size, lines: lines)
         // A wrapped label takes the lines it needs; a smaller one gives the rest of its row back to the time.
         let needed = textHeight + 2
         return max(minimum, min(maxHeight, size < rowSize ? needed : max(height, needed)))
+    }
+
+    /// One line cut with "…", or up to `lines` wrapped lines with "…" on the last.
+    private func setCompactLabelStyle(size: CGFloat, lines: Int) {
+        let wraps = lines > 1
+        guard compactLabel.font?.pointSize != size || compactLabel.maximumNumberOfLines != lines
+            || compactLabel.cell?.wraps != wraps else { return }
+        compactLabel.font = .systemFont(ofSize: size, weight: .medium)
+        compactLabel.maximumNumberOfLines = lines
+        compactLabel.cell?.wraps = wraps
+        compactLabel.lineBreakMode = wraps ? .byWordWrapping : .byTruncatingTail
+        compactLabel.cell?.truncatesLastVisibleLine = wraps
+        compactLabel.needsDisplay = true
     }
 
     /// Field height for its text: one line is the usual 28pt, and it grows a line at a time to show all of it.
