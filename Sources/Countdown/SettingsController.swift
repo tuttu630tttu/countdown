@@ -113,6 +113,11 @@ final class SettingsController: NSWindowController, NSTextFieldDelegate {
             labelSize.widthAnchor.constraint(equalToConstant: 130).isActive = true
             labelSizeLabel.widthAnchor.constraint(equalToConstant: 180).isActive = true
             advanced.addArrangedSubview(labelSizeRow)
+            let resetLabelSize = NSButton(title: "ラベルの大きさを標準に戻す", target: self, action: #selector(resetLabelSize))
+            resetLabelSize.bezelStyle = .rounded
+            resetLabelSize.controlSize = .small
+            resetLabelSize.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+            advanced.addArrangedSubview(resetLabelSize)
             for (popUp, title, items) in [
                 (labelPosition, "ラベルの位置", CompactLabelPosition.allCases.map(\.title)),
                 (labelAlign, "ラベルの揃え", TextAlign.allCases.map(\.title)),
@@ -304,6 +309,11 @@ final class SettingsController: NSWindowController, NSTextFieldDelegate {
         switchTab()
     }
 
+    @objc private func resetLabelSize() {
+        labelSize.doubleValue = 0
+        changed(labelSize)
+    }
+
     @objc private func applyToOpenTimers() {
         let count = app.state.open.count
         guard count > 0 else { return }
@@ -345,8 +355,8 @@ final class SettingsController: NSWindowController, NSTextFieldDelegate {
             prefs.showSeconds = prefs.displayMode == .seconds
             // Two decimals, as settings.json keeps them; near the middle mark snaps to the usual label.
             let size = (labelSize.doubleValue * 100).rounded() / 100
-            prefs.labelRatio = size >= 0.03 ? size : 0
-            prefs.labelScale = size <= -0.03 ? 1 + size : 1
+            prefs.labelRatio = size >= 0.05 ? size : 0
+            prefs.labelScale = size <= -0.05 ? 1 + size : 1
             if prefs.labelRatio == 0 && prefs.labelScale == 1 { labelSize.doubleValue = 0 }
             labelSizeLabel.stringValue = Self.labelSizeTitle(prefs)
             prefs.compactLabelPosition = CompactLabelPosition.allCases[max(0, labelPosition.indexOfSelectedItem)]
