@@ -114,13 +114,12 @@ final class SettingsController: NSWindowController, NSTextFieldDelegate {
             labelSize.widthAnchor.constraint(equalToConstant: 130).isActive = true
             labelSizeLabel.widthAnchor.constraint(equalToConstant: 180).isActive = true
             advanced.addArrangedSubview(labelSizeRow)
-            let resetLabelSize = resetLabelSizeButton
-            resetLabelSize.target = self
-            resetLabelSize.action = #selector(resetLabelSize(_:))
-            resetLabelSize.bezelStyle = .rounded
-            resetLabelSize.controlSize = .small
-            resetLabelSize.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
-            advanced.addArrangedSubview(resetLabelSize)
+            resetLabelSizeButton.target = self
+            resetLabelSizeButton.action = #selector(resetLabelSize(_:))
+            resetLabelSizeButton.bezelStyle = .rounded
+            resetLabelSizeButton.controlSize = .small
+            resetLabelSizeButton.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+            advanced.addArrangedSubview(resetLabelSizeButton)
             for (popUp, title, items) in [
                 (labelPosition, "ラベルの位置", CompactLabelPosition.allCases.map(\.title)),
                 (labelAlign, "ラベルの揃え", TextAlign.allCases.map(\.title)),
@@ -249,7 +248,7 @@ final class SettingsController: NSWindowController, NSTextFieldDelegate {
 
     /// The value next to the slider; the reset button is greyed out while the label is already the usual size.
     private func showLabelSize(_ prefs: Preferences) {
-        showLabelSize(prefs)
+        labelSizeLabel.stringValue = Self.labelSizeTitle(prefs)
         resetLabelSizeButton.isEnabled = prefs.labelRatio > 0 || prefs.labelScale < 1
     }
 
