@@ -15,6 +15,7 @@ final class SettingsController: NSWindowController, NSTextFieldDelegate {
     private let labelSize = NSSlider(value: 0, minValue: Preferences.labelScaleRange.lowerBound - 1,
                                      maxValue: Preferences.labelRatioRange.upperBound, target: nil, action: nil)
     private let labelSizeLabel = NSTextField(labelWithString: "")
+    private let resetLabelSizeButton = NSButton(title: "ラベルの大きさを標準に戻す", target: nil, action: nil)
     private let labelPosition = NSPopUpButton()
     private let labelAlign = NSPopUpButton()
     private let timeAlign = NSPopUpButton()
@@ -113,7 +114,9 @@ final class SettingsController: NSWindowController, NSTextFieldDelegate {
             labelSize.widthAnchor.constraint(equalToConstant: 130).isActive = true
             labelSizeLabel.widthAnchor.constraint(equalToConstant: 180).isActive = true
             advanced.addArrangedSubview(labelSizeRow)
-            let resetLabelSize = NSButton(title: "ラベルの大きさを標準に戻す", target: self, action: #selector(resetLabelSize))
+            let resetLabelSize = resetLabelSizeButton
+            resetLabelSize.target = self
+            resetLabelSize.action = #selector(resetLabelSize(_:))
             resetLabelSize.bezelStyle = .rounded
             resetLabelSize.controlSize = .small
             resetLabelSize.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
@@ -219,7 +222,7 @@ final class SettingsController: NSWindowController, NSTextFieldDelegate {
         if noteID == nil {
             displayMode.selectItem(at: TimeDisplayMode.allCases.firstIndex(of: prefs.effectiveDisplayMode) ?? 0)
             labelSize.doubleValue = prefs.labelRatio > 0 ? prefs.labelRatio : prefs.labelScale - 1
-            labelSizeLabel.stringValue = Self.labelSizeTitle(prefs)
+            showLabelSize(prefs)
             labelPosition.selectItem(at: CompactLabelPosition.allCases.firstIndex(of: prefs.effectiveCompactLabelPosition) ?? 0)
             labelAlign.selectItem(at: TextAlign.allCases.firstIndex(of: prefs.effectiveCompactLabelAlignment) ?? 0)
             timeAlign.selectItem(at: TextAlign.allCases.firstIndex(of: prefs.effectiveCompactTimeAlignment) ?? 0)
@@ -242,6 +245,12 @@ final class SettingsController: NSWindowController, NSTextFieldDelegate {
         sound.state = prefs.soundEnabled ? .on : .off
         notifications.state = prefs.notificationsEnabled ? .on : .off
         confetti.state = prefs.confettiEnabled ? .on : .off
+    }
+
+    /// The value next to the slider; the reset button is greyed out while the label is already the usual size.
+    private func showLabelSize(_ prefs: Preferences) {
+        showLabelSize(prefs)
+        resetLabelSizeButton.isEnabled = prefs.labelRatio > 0 || prefs.labelScale < 1
     }
 
     private static func labelSizeTitle(_ prefs: Preferences) -> String {
@@ -309,7 +318,7 @@ final class SettingsController: NSWindowController, NSTextFieldDelegate {
         switchTab()
     }
 
-    @objc private func resetLabelSize() {
+    @objc private func resetLabelSize(_ sender: Any?) {
         labelSize.doubleValue = 0
         changed(labelSize)
     }
@@ -358,7 +367,7 @@ final class SettingsController: NSWindowController, NSTextFieldDelegate {
             prefs.labelRatio = size >= 0.05 ? size : 0
             prefs.labelScale = size <= -0.05 ? 1 + size : 1
             if prefs.labelRatio == 0 && prefs.labelScale == 1 { labelSize.doubleValue = 0 }
-            labelSizeLabel.stringValue = Self.labelSizeTitle(prefs)
+            showLabelSize(prefs)
             prefs.compactLabelPosition = CompactLabelPosition.allCases[max(0, labelPosition.indexOfSelectedItem)]
             prefs.compactLabelAlignment = TextAlign.allCases[max(0, labelAlign.indexOfSelectedItem)]
             prefs.compactTimeAlignment = TextAlign.allCases[max(0, timeAlign.indexOfSelectedItem)]
