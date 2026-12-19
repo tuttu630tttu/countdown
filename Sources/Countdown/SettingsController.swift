@@ -109,8 +109,9 @@ final class SettingsController: NSWindowController, NSTextFieldDelegate {
             labelSize.numberOfTickMarks = 11
             let labelSizeRow = NSStackView(views: [labelSizeLabel, labelSize])
             labelSizeRow.spacing = 12
-            labelSize.widthAnchor.constraint(equalToConstant: 156).isActive = true
-            labelSizeLabel.widthAnchor.constraint(equalToConstant: 145).isActive = true
+            // Wide enough for 「ラベルの大きさ 高さの60%」.
+            labelSize.widthAnchor.constraint(equalToConstant: 130).isActive = true
+            labelSizeLabel.widthAnchor.constraint(equalToConstant: 180).isActive = true
             advanced.addArrangedSubview(labelSizeRow)
             for (popUp, title, items) in [
                 (labelPosition, "ラベルの位置", CompactLabelPosition.allCases.map(\.title)),
@@ -346,6 +347,7 @@ final class SettingsController: NSWindowController, NSTextFieldDelegate {
             let size = (labelSize.doubleValue * 100).rounded() / 100
             prefs.labelRatio = size >= 0.03 ? size : 0
             prefs.labelScale = size <= -0.03 ? 1 + size : 1
+            if prefs.labelRatio == 0 && prefs.labelScale == 1 { labelSize.doubleValue = 0 }
             labelSizeLabel.stringValue = Self.labelSizeTitle(prefs)
             prefs.compactLabelPosition = CompactLabelPosition.allCases[max(0, labelPosition.indexOfSelectedItem)]
             prefs.compactLabelAlignment = TextAlign.allCases[max(0, labelAlign.indexOfSelectedItem)]
