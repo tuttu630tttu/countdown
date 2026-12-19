@@ -244,6 +244,39 @@ final class SettingsController: NSWindowController, NSTextFieldDelegate {
         return "ラベルの大きさ 標準"
     }
 
+    /// The preview of the format in the field, or what is wrong with it. A format also overrides 残り時間の表示.
+    private func showTimeFormat(_ pattern: String) {
+        let usesFormat = !pattern.isEmpty && (try? TimeFormat(pattern)) != nil
+        displayMode.isEnabled = !usesFormat
+        displayMode.toolTip = usesFormat ? "詳細タブの「残り時間の書式」が優先されています。" : nil
+        if pattern.isEmpty {
+            timeFormatStatus.stringValue = "空のときは一般タブの「残り時間の表示」に従います。D=日 H=時 M=分 S=秒（例: H:MM:SS）"
+            timeFormatStatus.textColor = .secondaryLabelColor
+            return
+        }
+        do {
+            let format = try TimeFormat(pattern)
+            let samples: [(String, TimeInterval)] = [("1時間5分9秒", 3909), ("2分30秒", 150), ("1日2時間", 93600)]
+            // One sample per line, so a line never breaks inside a time.
+            timeFormatStatus.stringValue = "見え方:\n" + samples.map { "　\($0.0) → \(format.text(seconds: $0.1))" }.joined(separator: "\n")
+            timeFormatStatus.textColor = .secondaryLabelColor
+        } catch {
+            timeFormatStatus.stringValue = ((error as? SettingsError)?.message ?? "\(error)") + "\n直すまで、今までの表示のままです。"
+            timeFormatStatus.textColor = .systemRed
+        }
+    }
+
+    func controlTextDidChange(_ notification: Notification) {
+        guard (notification.object as? NSTextField) === timeFormat else { return }
+        let pattern = timeFormat.stringValue
+        showTimeFormat(pattern)
+        fitToContents()
+        guard pattern.isEmpty || (try? TimeFormat(pattern)) != nil else { return }
+        var prefs = app.preferences
+        prefs.timeFormat = pattern.isEmpty ? nil : pattern
+        if prefs != app.preferences { app.preferencesChanged(prefs) }
+    }
+
     /// The status line changes length (a path, or an error from settings.json), so the window follows its height,
     /// keeping its top edge where it is.
     private func fitToContents() {
@@ -309,7 +342,6 @@ final class SettingsController: NSWindowController, NSTextFieldDelegate {
             prefs.appearance = look
             prefs.displayMode = TimeDisplayMode.allCases[max(0, displayMode.indexOfSelectedItem)]
             prefs.showSeconds = prefs.displayMode == .seconds
-            // Two decimals, as settings.json keeps it; a slider near the left end snaps to the usual label.
             // Two decimals, as settings.json keeps them; near the middle mark snaps to the usual label.
             let size = (labelSize.doubleValue * 100).rounded() / 100
             prefs.labelRatio = size >= 0.03 ? size : 0
