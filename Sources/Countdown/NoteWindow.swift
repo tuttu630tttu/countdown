@@ -647,21 +647,27 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
             if compactLabel.font?.pointSize != rowSize { compactLabel.font = .systemFont(ofSize: rowSize, weight: .medium) }
             return height
         }
-        let text = compactLabel.stringValue as NSString
+        // Measure with the label's own cell, so the test wraps exactly where the label will.
+        compactLabel.maximumNumberOfLines = 0
+        compactLabel.cell?.wraps = true
+        compactLabel.lineBreakMode = .byWordWrapping
+        let bounds = NSRect(x: 0, y: 0, width: width, height: .greatestFiniteMagnitude)
         var size = rowSize, textHeight: CGFloat = 0, lines = 1
         while true {
             let font = NSFont.systemFont(ofSize: size, weight: .medium)
+            compactLabel.font = font
             let lineHeight = ceil(NSLayoutManager().defaultLineHeight(for: font))
             lines = max(2, Int(min(height, maxHeight) / lineHeight))
-            textHeight = ceil(text.boundingRect(with: NSSize(width: width - 4, height: .greatestFiniteMagnitude),
-                options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: [.font: font]).height)
-            let fits = textHeight <= lineHeight * CGFloat(lines) + 1 && textHeight + 2 <= maxHeight
-            if fits || size <= 7 { textHeight = min(textHeight, lineHeight * CGFloat(lines)); break }
+            textHeight = ceil(compactLabel.cell?.cellSize(forBounds: bounds).height ?? 0)
+            // The height `lines` lines take in the same kind of cell, insets included.
+            let probe = NSTextFieldCell(textCell: Array(repeating: "あ", count: lines).joined(separator: "\n"))
+            probe.font = font
+            probe.wraps = true
+            let room = min(ceil(probe.cellSize(forBounds: bounds).height), maxHeight - 2)
+            if textHeight <= room + 1 || size <= 7 { textHeight = min(textHeight, room); break }
             size = max(7, size - 0.5)
         }
-        if compactLabel.font?.pointSize != size { compactLabel.font = .systemFont(ofSize: size, weight: .medium) }
         compactLabel.maximumNumberOfLines = lines
-        compactLabel.cell?.wraps = true
         compactLabel.lineBreakMode = .byWordWrapping
         compactLabel.cell?.truncatesLastVisibleLine = true
         // A wrapped label takes the lines it needs; a smaller one gives the rest of its row back to the time.
