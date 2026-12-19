@@ -640,19 +640,23 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
         // At the usual height the font is exactly the text-size font, so the defaults look as before.
         let rowSize = height <= minimum ? base
             : floor(CGFloat(LabelLayout.fontSize(baseSize: Double(base), height: Double(height), minimum: Double(minimum))))
+        // The label's own text may be one this method cut short; always start from the whole label.
+        let fullText = app.note(id)?.label ?? compactLabel.stringValue
         guard wrap else {
+            if compactLabel.stringValue != fullText { compactLabel.stringValue = fullText }
             setCompactLabelStyle(size: rowSize, lines: 1)
             return height
         }
         // Measure with a separate cell set up like the label, so the test wraps where the label will, and the label
         // itself changes once, at the end: changing it while measuring left half-drawn lines behind.
-        let measuring = NSTextFieldCell(textCell: compactLabel.stringValue)
+        let measuring = NSTextFieldCell(textCell: fullText)
         measuring.alignment = compactLabel.alignment
         measuring.wraps = true
         measuring.lineBreakMode = .byWordWrapping
         measuring.truncatesLastVisibleLine = false
-        let bounds = NSRect(x: 0, y: 0, width: width, height: .greatestFiniteMagnitude)
-        var size = rowSize, textHeight: CGFloat = 0, lines = 1
+        // The label draws its text about 4pt narrower than a cell measures it at the same width.
+        let bounds = NSRect(x: 0, y: 0, width: width - 4, height: .greatestFiniteMagnitude)
+        var size = rowSize, textHeight: CGFloat = 0, lines = 1, room: CGFloat = 0
         while true {
             let font = NSFont.systemFont(ofSize: size, weight: .medium)
             measuring.font = font
@@ -668,11 +672,26 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
             let lineHeight = ceil(NSLayoutManager().defaultLineHeight(for: font))
             lines = max(2, Int(min(height, maxHeight) / lineHeight))
             while lines > 1 && linesHeight(lines) > maxHeight - 2 { lines -= 1 }
-            let room = linesHeight(lines)
+            room = linesHeight(lines)
             textHeight = ceil(measuring.cellSize(forBounds: bounds).height)
-            if textHeight <= room + 1 || size <= 7 { textHeight = min(textHeight, room); break }
+            if textHeight <= room + 1 || size <= 7 { break }
             size = max(7, size - 0.5)
         }
+        // Too long even at 7pt: cut it here. Inside this window the label does not keep to its line limit or put
+        // "…" on its last line by itself, so it gets the longest start of the text that fits with "…".
+        var shown = fullText
+        if textHeight > room + 1 {
+            let characters = Array(fullText)
+            var low = 0, high = characters.count
+            while low < high {
+                let middle = (low + high + 1) / 2
+                measuring.stringValue = String(characters[..<middle]) + "…"
+                if ceil(measuring.cellSize(forBounds: bounds).height) <= room + 1 { low = middle } else { high = middle - 1 }
+            }
+            shown = String(characters[..<low]) + "…"
+            textHeight = room
+        }
+        if compactLabel.stringValue != shown { compactLabel.stringValue = shown }
         setCompactLabelStyle(size: size, lines: lines)
         // A wrapped label takes the lines it needs; a smaller one gives the rest of its row back to the time.
         let needed = textHeight + 2
