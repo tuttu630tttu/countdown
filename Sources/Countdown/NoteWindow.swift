@@ -554,18 +554,41 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
         let s = textScale
         if app.note(id)?.isCompact == true {
             look.isHidden = true
-            let top: CGFloat = compactLabel.isHidden ? 6 * s : 25 * s
-            let availableHeight = h - top - 6 * s
-            compactLabel.frame = NSRect(x: 8 * s, y: 6 * s, width: w - 16 * s, height: 16 * s)
+            // The label takes `compact.labelRatio` of the height, above or below the time, and the two are centred
+            // together, so a wide window's spare height goes to the outer edges, not between label and time.
+            let prefs = app.preferences
+            // `compact.labelScale` makes the usual label (11pt text in a 16pt row) smaller.
+            let k = CGFloat(prefs.labelScale)
+            let margin = 4 * s, gap = 2 * s, rowMinimum = 16 * s * k
+            compactLabel.alignment = Self.alignment(prefs.effectiveCompactLabelAlignment)
+            value.alignment = Self.alignment(prefs.effectiveCompactTimeAlignment)
+            var labelHeight: CGFloat = 0
+            if !compactLabel.isHidden {
+                let ratio = CGFloat(prefs.labelRatio)
+                labelHeight = Self.labelHeight(available: h - 2 * margin - gap, ratio: ratio, minimum: rowMinimum)
+                let cap = max(rowMinimum, h - 2 * margin - gap - rowMinimum * 1.5)
+                labelHeight = fitCompactLabel(base: 11 * s * k, height: labelHeight, minimum: rowMinimum, width: w - 16 * s,
+                                              maxHeight: cap, wrap: prefs.effectiveLongLabelStyle == .wrap)
+            }
+            let labelRoom = labelHeight > 0 ? labelHeight + gap : 0
+            let availableHeight = h - 2 * margin - labelRoom
             let reference = NSFont.monospacedDigitSystemFont(ofSize: 36, weight: .medium)
             let measured = (value.stringValue as NSString).size(withAttributes: [.font: reference])
             let scale = min((w - 16 * s) / max(1, measured.width), (availableHeight - 2) / max(1, measured.height))
             value.font = .monospacedDigitSystemFont(ofSize: min(82 * s, max(12, floor(36 * scale))), weight: .medium)
             let height = (value.stringValue as NSString).size(withAttributes: [.font: value.font!]).height + 2
-            value.frame = NSRect(x: 8 * s, y: top + (availableHeight - height) / 2, width: w - 16 * s, height: height)
+            let groupTop = max(margin, (h - labelRoom - height) / 2)
+            if prefs.effectiveCompactLabelPosition == .top {
+                compactLabel.frame = NSRect(x: 8 * s, y: groupTop, width: w - 16 * s, height: labelHeight)
+                value.frame = NSRect(x: 8 * s, y: groupTop + labelRoom, width: w - 16 * s, height: height)
+            } else {
+                value.frame = NSRect(x: 8 * s, y: groupTop, width: w - 16 * s, height: height)
+                compactLabel.frame = NSRect(x: 8 * s, y: groupTop + height + gap, width: w - 16 * s, height: labelHeight)
+            }
             return
         }
         let titleBar = Self.titleBarRoom(s)
+        value.alignment = .center
         labelField.frame = NSRect(x: 16 * s, y: 32 * s + titleBar, width: w - 32 * s, height: 22 * s)
         let inputTop = 65 * s + titleBar, below = 70 * s
         let oneLine = Self.inputHeight(for: inputField, width: 0, scale: s)
@@ -593,6 +616,99 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
             // Resizing the window inside a layout pass re-enters layout; do it right after.
             DispatchQueue.main.async { [weak self] in self?.fitWindowToInput() }
         }
+    }
+
+    /// Label row height for `compact.labelRatio`, leaving the time at least 1.5 times the usual label row.
+    private static func labelHeight(available: CGFloat, ratio: CGFloat, minimum: CGFloat) -> CGFloat {
+        CGFloat(LabelLayout.labelHeight(available: Double(available), ratio: Double(ratio),
+                                        minimum: Double(minimum), timeMinimum: Double(minimum) * 1.5))
+    }
+
+    private static func alignment(_ align: TextAlign) -> NSTextAlignment {
+        switch align {
+        case .left: return .left
+        case .center: return .center
+        case .right: return .right
+        }
+    }
+
+    /// Sets the label's font, which grows with its row, and returns the row's height. With `wrap`, a label too
+    /// wide for one line wraps onto as many lines as the row holds (at least two, taking height from the time up to
+    /// `maxHeight`); only when that is not enough does the text get smaller, down to 7pt, past which the end is cut.
+    private func fitCompactLabel(base: CGFloat, height: CGFloat, minimum: CGFloat, width: CGFloat,
+                                 maxHeight: CGFloat, wrap: Bool) -> CGFloat {
+        // At the usual height the font is exactly the text-size font, so the defaults look as before.
+        let rowSize = height <= minimum ? base
+            : floor(CGFloat(LabelLayout.fontSize(baseSize: Double(base), height: Double(height), minimum: Double(minimum))))
+        // The label's own text may be one this method cut short; always start from the whole label.
+        let fullText = app.note(id)?.label ?? compactLabel.stringValue
+        guard wrap else {
+            if compactLabel.stringValue != fullText { compactLabel.stringValue = fullText }
+            setCompactLabelStyle(size: rowSize, lines: 1)
+            return height
+        }
+        // Measure with a separate cell set up like the label, so the test wraps where the label will, and the label
+        // itself changes once, at the end: changing it while measuring left half-drawn lines behind.
+        let measuring = NSTextFieldCell(textCell: fullText)
+        measuring.alignment = compactLabel.alignment
+        measuring.wraps = true
+        measuring.lineBreakMode = .byWordWrapping
+        measuring.truncatesLastVisibleLine = false
+        // The label draws its text about 4pt narrower than a cell measures it at the same width.
+        let bounds = NSRect(x: 0, y: 0, width: width - 4, height: .greatestFiniteMagnitude)
+        var size = rowSize, textHeight: CGFloat = 0, lines = 1, room: CGFloat = 0
+        while true {
+            let font = NSFont.systemFont(ofSize: size, weight: .medium)
+            measuring.font = font
+            // The height `n` lines take in the same kind of cell, insets included.
+            func linesHeight(_ n: Int) -> CGFloat {
+                let probe = NSTextFieldCell(textCell: Array(repeating: "あ", count: n).joined(separator: "\n"))
+                probe.font = font
+                probe.wraps = true
+                return ceil(probe.cellSize(forBounds: bounds).height)
+            }
+            // As many lines as the row holds, at least two, but never more than fit in `maxHeight`, so no line is
+            // drawn half outside the label.
+            let lineHeight = ceil(NSLayoutManager().defaultLineHeight(for: font))
+            lines = max(2, Int(min(height, maxHeight) / lineHeight))
+            while lines > 1 && linesHeight(lines) > maxHeight - 2 { lines -= 1 }
+            room = linesHeight(lines)
+            textHeight = ceil(measuring.cellSize(forBounds: bounds).height)
+            if textHeight <= room + 1 || size <= 7 { break }
+            size = max(7, size - 0.5)
+        }
+        // Too long even at 7pt: cut it here. Inside this window the label does not keep to its line limit or put
+        // "…" on its last line by itself, so it gets the longest start of the text that fits with "…".
+        var shown = fullText
+        if textHeight > room + 1 {
+            let characters = Array(fullText)
+            var low = 0, high = characters.count
+            while low < high {
+                let middle = (low + high + 1) / 2
+                measuring.stringValue = String(characters[..<middle]) + "…"
+                if ceil(measuring.cellSize(forBounds: bounds).height) <= room + 1 { low = middle } else { high = middle - 1 }
+            }
+            shown = String(characters[..<low]) + "…"
+            textHeight = room
+        }
+        if compactLabel.stringValue != shown { compactLabel.stringValue = shown }
+        setCompactLabelStyle(size: size, lines: lines)
+        // A wrapped label takes the lines it needs; a smaller one gives the rest of its row back to the time.
+        let needed = textHeight + 2
+        return max(minimum, min(maxHeight, size < rowSize ? needed : max(height, needed)))
+    }
+
+    /// One line cut with "…", or up to `lines` wrapped lines with "…" on the last.
+    private func setCompactLabelStyle(size: CGFloat, lines: Int) {
+        let wraps = lines > 1
+        guard compactLabel.font?.pointSize != size || compactLabel.maximumNumberOfLines != lines
+            || compactLabel.cell?.wraps != wraps else { return }
+        compactLabel.font = .systemFont(ofSize: size, weight: .medium)
+        compactLabel.maximumNumberOfLines = lines
+        compactLabel.cell?.wraps = wraps
+        compactLabel.lineBreakMode = wraps ? .byWordWrapping : .byTruncatingTail
+        compactLabel.cell?.truncatesLastVisibleLine = wraps
+        compactLabel.needsDisplay = true
     }
 
     /// Field height for its text: one line is the usual 28pt, and it grows a line at a time to show all of it.

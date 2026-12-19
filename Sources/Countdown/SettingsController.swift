@@ -10,6 +10,15 @@ final class SettingsController: NSWindowController, NSTextFieldDelegate {
     private let opacityLabel = NSTextField(labelWithString: "")
     private let floating = NSButton(checkboxWithTitle: "最前面に表示", target: nil, action: nil)
     private let displayMode = NSPopUpButton()
+    /// One slider for both label settings: left of the middle mark makes the usual label smaller
+    /// (`compact.labelScale`), right of it gives the label a share of the height (`compact.labelRatio`).
+    private let labelSize = NSSlider(value: 0, minValue: Preferences.labelScaleRange.lowerBound - 1,
+                                     maxValue: Preferences.labelRatioRange.upperBound, target: nil, action: nil)
+    private let labelSizeLabel = NSTextField(labelWithString: "")
+    private let labelPosition = NSPopUpButton()
+    private let labelAlign = NSPopUpButton()
+    private let timeAlign = NSPopUpButton()
+    private let longLabel = NSPopUpButton()
     private let doubleClickAction = NSPopUpButton()
     private let longInput = NSPopUpButton()
     private let pause = NSButton(checkboxWithTitle: "相対時間の一時停止を有効にする", target: nil, action: nil)
@@ -90,6 +99,38 @@ final class SettingsController: NSWindowController, NSTextFieldDelegate {
             let clickRow = NSStackView(views: [NSTextField(labelWithString: "小窓の操作"), doubleClickAction])
             clickRow.spacing = 12
             advanced.addArrangedSubview(clickRow)
+            // The compact window (⇧⌘U) only: the full window keeps its fixed layout for typing.
+            let compactHeading = NSTextField(labelWithString: "小窓（操作UIを隠したとき）の表示")
+            compactHeading.font = .systemFont(ofSize: 13, weight: .semibold)
+            advanced.addArrangedSubview(compactHeading)
+            labelSize.setAccessibilityLabel("ラベルの大きさ")
+            labelSize.toolTip = "真ん中の目盛りがいつものラベル。左へ動かすと文字が小さく（60%まで）、右へ動かすと小窓の高さのうちラベルが使う割合が増えて（60%まで）、時間が小さくなります。"
+            labelSize.isContinuous = true
+            labelSize.numberOfTickMarks = 11
+            // 10% steps, with 標準 on the middle mark: releasing near it always lands on 標準.
+            labelSize.allowsTickMarkValuesOnly = true
+            let labelSizeRow = NSStackView(views: [labelSizeLabel, labelSize])
+            labelSizeRow.spacing = 12
+            // Wide enough for 「ラベルの大きさ 高さの60%」.
+            labelSize.widthAnchor.constraint(equalToConstant: 130).isActive = true
+            labelSizeLabel.widthAnchor.constraint(equalToConstant: 180).isActive = true
+            advanced.addArrangedSubview(labelSizeRow)
+            for (popUp, title, items) in [
+                (labelPosition, "ラベルの位置", CompactLabelPosition.allCases.map(\.title)),
+                (labelAlign, "ラベルの揃え", TextAlign.allCases.map(\.title)),
+                (timeAlign, "時間の揃え", TextAlign.allCases.map(\.title)),
+                (longLabel, "長いラベル", LongLabelStyle.allCases.map(\.title))
+            ] {
+                popUp.addItems(withTitles: items)
+                popUp.setAccessibilityLabel(title)
+                let name = NSTextField(labelWithString: title)
+                // One width for every name, so the pop-ups line up in a column.
+                name.widthAnchor.constraint(equalToConstant: 90).isActive = true
+                let row = NSStackView(views: [name, popUp])
+                row.spacing = 12
+                advanced.addArrangedSubview(row)
+            }
+            longLabel.toolTip = "ラベルが小窓の幅に入りきらないとき、1行で末尾を「…」で省略するか、折り返して表示するか（入りきらなければ文字を小さくします）。"
             longInput.addItems(withTitles: LongInputStyle.allCases.map(\.title))
             longInput.setAccessibilityLabel("長い入力の表示")
             longInput.toolTip = "入力が1行に入りきらないとき、窓を下に伸ばすか、窓の大きさはそのままで下のヒントやボタンの上に重ねるか。"
@@ -152,7 +193,7 @@ final class SettingsController: NSWindowController, NSTextFieldDelegate {
                 stack.topAnchor.constraint(equalTo: window.contentView!.topAnchor, constant: 24)
             ])
         }
-        for control in [colors, opacity, floating, displayMode, doubleClickAction, longInput, pause, sound, notifications, confetti] as [NSControl] {
+        for control in [colors, opacity, floating, displayMode, labelSize, labelPosition, labelAlign, timeAlign, longLabel, doubleClickAction, longInput, pause, sound, notifications, confetti] as [NSControl] {
             control.target = self
             control.action = #selector(changed(_:))
         }
@@ -174,6 +215,12 @@ final class SettingsController: NSWindowController, NSTextFieldDelegate {
         floating.state = look.floating ? .on : .off
         if noteID == nil {
             displayMode.selectItem(at: TimeDisplayMode.allCases.firstIndex(of: prefs.effectiveDisplayMode) ?? 0)
+            labelSize.doubleValue = prefs.labelRatio > 0 ? prefs.labelRatio : prefs.labelScale - 1
+            showLabelSize(prefs)
+            labelPosition.selectItem(at: CompactLabelPosition.allCases.firstIndex(of: prefs.effectiveCompactLabelPosition) ?? 0)
+            labelAlign.selectItem(at: TextAlign.allCases.firstIndex(of: prefs.effectiveCompactLabelAlignment) ?? 0)
+            timeAlign.selectItem(at: TextAlign.allCases.firstIndex(of: prefs.effectiveCompactTimeAlignment) ?? 0)
+            longLabel.selectItem(at: LongLabelStyle.allCases.firstIndex(of: prefs.effectiveLongLabelStyle) ?? 0)
             doubleClickAction.selectItem(at: CompactDoubleClickAction.allCases.firstIndex(of: prefs.effectiveCompactDoubleClickAction) ?? 0)
             longInput.selectItem(at: LongInputStyle.allCases.firstIndex(of: prefs.effectiveLongInputStyle) ?? 0)
             // Typing in the field saves as it goes; reloading then must not move the caret.
@@ -192,6 +239,16 @@ final class SettingsController: NSWindowController, NSTextFieldDelegate {
         sound.state = prefs.soundEnabled ? .on : .off
         notifications.state = prefs.notificationsEnabled ? .on : .off
         confetti.state = prefs.confettiEnabled ? .on : .off
+    }
+
+    private func showLabelSize(_ prefs: Preferences) {
+        labelSizeLabel.stringValue = Self.labelSizeTitle(prefs)
+    }
+
+    private static func labelSizeTitle(_ prefs: Preferences) -> String {
+        if prefs.labelRatio > 0 { return "ラベルの大きさ 高さの\(Int((prefs.labelRatio * 100).rounded()))%" }
+        if prefs.labelScale < 1 { return "ラベルの大きさ 小さめ \(Int((prefs.labelScale * 100).rounded()))%" }
+        return "ラベルの大きさ 標準"
     }
 
     /// The preview of the format in the field, or what is wrong with it. A format also overrides 残り時間の表示.
@@ -292,6 +349,18 @@ final class SettingsController: NSWindowController, NSTextFieldDelegate {
             prefs.appearance = look
             prefs.displayMode = TimeDisplayMode.allCases[max(0, displayMode.indexOfSelectedItem)]
             prefs.showSeconds = prefs.displayMode == .seconds
+            // The slider stops on its marks; only moving it changes the values, so a value between marks written
+            // in settings.json survives changes to the other settings here.
+            if sender === labelSize {
+                let size = (labelSize.doubleValue * 100).rounded() / 100
+                prefs.labelRatio = max(0, size)
+                prefs.labelScale = 1 + min(0, size)
+            }
+            showLabelSize(prefs)
+            prefs.compactLabelPosition = CompactLabelPosition.allCases[max(0, labelPosition.indexOfSelectedItem)]
+            prefs.compactLabelAlignment = TextAlign.allCases[max(0, labelAlign.indexOfSelectedItem)]
+            prefs.compactTimeAlignment = TextAlign.allCases[max(0, timeAlign.indexOfSelectedItem)]
+            prefs.longLabelStyle = LongLabelStyle.allCases[max(0, longLabel.indexOfSelectedItem)]
             prefs.compactDoubleClickAction = CompactDoubleClickAction.allCases[max(0, doubleClickAction.indexOfSelectedItem)]
             prefs.longInputStyle = LongInputStyle.allCases[max(0, longInput.indexOfSelectedItem)]
             prefs.pauseEnabled = pause.state == .on

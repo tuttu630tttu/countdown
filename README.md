@@ -94,6 +94,11 @@ open dist/Countdown.app
 **詳細**
 - 相対時間の一時停止機能。
 - 小窓のダブルクリック：クリックした場所に合わせる／常に時間を編集／常にラベルを編集。
+- 小窓（操作UIを隠したとき）の表示：
+  - ラベルの大きさ：真ん中の目盛りがいつものラベル（11pt）です。左へ動かすと文字が小さくなり（60%まで）、右へ動かすと小窓の高さのうちラベルが使う割合が増えて（60%まで）、残り時間が小さくなります。
+  - ラベルの位置：時間の上／下。ラベルと時間はひとかたまりで窓の上下中央に置かれます。
+  - ラベルの揃え・時間の揃え：左／中央／右。
+  - 長いラベル：「…」で省略／折り返して縮小（2行以上に折り返し、それでも入らなければ文字を小さくします）。
 - 長い入力：1行に入りきらないコマンドは折り返して全体を表示します。窓ごと下に伸ばす（初期設定）か、窓の大きさはそのままで下のヒントやボタンの上に重ねて伸ばすかを選べます。
 - settings.json を開くボタンと保存先。
 
@@ -112,6 +117,12 @@ open dist/Countdown.app
   "timer.format": "",
   "timer.pause": false,
   "compact.doubleClick": "clickedArea",
+  "compact.labelRatio": 0.00,
+  "compact.labelScale": 1.00,
+  "compact.labelPosition": "top",
+  "compact.labelAlign": "center",
+  "compact.timeAlign": "center",
+  "compact.longLabel": "truncate",
   "input.longInput": "growWindow",
   "finish.sound": false,
   "finish.notification": false,
@@ -126,6 +137,11 @@ open dist/Countdown.app
 | `timer.display` | `"minutes"`（分）`"seconds"`（時:分:秒）`"automatic"`（自動） |
 | `timer.format` | 残り時間の書式（下の「書式」）。`""` なら `timer.display` に従います |
 | `compact.doubleClick` | `"clickedArea"`（クリックした場所に合わせる）`"time"` `"label"` |
+| `compact.labelRatio` | 0〜0.6 の数。小窓の高さのうちラベルが使う割合（0 はいつもの小さいラベル。例: 0.3 で約3割） |
+| `compact.labelScale` | 0.6〜1 の数。いつものラベルの文字をどこまで小さくするか（1 が標準） |
+| `compact.labelPosition` | `"top"`（時間の上）`"bottom"`（時間の下） |
+| `compact.labelAlign` `compact.timeAlign` | `"left"` `"center"` `"right"` |
+| `compact.longLabel` | `"truncate"`（…で省略）`"wrap"`（折り返して縮小） |
 | `input.longInput` | `"growWindow"`（窓ごと伸ばす）`"overlay"`（窓の中で重ねる） |
 | そのほか | `true` か `false` |
 
