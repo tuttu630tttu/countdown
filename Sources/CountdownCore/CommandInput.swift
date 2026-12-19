@@ -18,9 +18,11 @@ public struct InputCommand: Equatable, Sendable {
     public static let every = InputCommand(keyword: "every", title: "繰り返しタイマー", options: ["c"])
     /// `hourly [-c 3]`: a built-in alias of `every :00`.
     public static let hourly = InputCommand(keyword: "hourly", title: "毎時タイマー", options: ["c"])
+    /// `help [topic]`: opens the usage window instead of starting a timer.
+    public static let help = InputCommand(keyword: "help", title: "使い方")
 
     /// Every built-in command. Add new commands here so that parsing, completion and name checks see them.
-    public static let all: [InputCommand] = [.every, .hourly]
+    public static let all: [InputCommand] = [.every, .hourly, .help]
 
     public static func named(_ word: some StringProtocol) -> InputCommand? {
         all.first { $0.keyword == word }
@@ -91,8 +93,10 @@ public struct CommandInput: Equatable {
         return String(word.dropFirst())
     }
 
-    /// The command keyword when `text` is a shorter beginning of exactly one of them, for Tab completion.
+    /// The command keyword when `text` is a shorter beginning of exactly one of them, for Tab completion,
+    /// or the whole `help every` line when `text` is `help ev`.
     public static func completion(for text: String) -> String? {
+        if let topic = HelpTopic.completion(for: text) { return topic }
         let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !value.isEmpty else { return nil }
         let candidates = InputCommand.all.map(\.keyword).filter { $0 != value && $0.hasPrefix(value) }

@@ -515,7 +515,7 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
         let raw = inputField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         do {
             if raw.isEmpty, app.state.previous == nil {
-                hint.stringValue = prefix + "17:45・3m・every 30m・hourly・オートメーション名 · Enterで開始"
+                hint.stringValue = prefix + "17:45・3m・every 30m・オートメーション名 · Enterで開始 · help で使い方"
                 return
             }
             switch try TimerRequest.resolve(raw, previous: app.state.previous, library: app.automations) {
@@ -523,6 +523,9 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
                 let deadline = try spec.deadline(from: now)
                 hint.stringValue = prefix + (raw.isEmpty ? "Enterで \(input) · " : "")
                     + app.deadlineDescription(deadline) + " に終了 · あと " + RemainingTime.text(seconds: deadline.timeIntervalSince(now), showSeconds: true)
+            case .help(let topic):
+                hint.stringValue = prefix + (topic.map { "Enterで使い方の「\($0.title)」を開く" }
+                    ?? "Enterで使い方を開く · help every のように話題も指定できます")
             case .automation(let definition):
                 let run = try AutomationRun(definition: definition, now: now)
                 if run.deadlines.last! <= now { hint.stringValue = prefix + "\(definition.name) · 今日の予定は終了しました" }
@@ -798,7 +801,14 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
         if suggestions.isVisible, let selected = suggestions.selectedName { inputField.stringValue = selected }
         suggestions.hide()
         do {
-            try app.start(id, raw: inputField.stringValue)
+            guard try app.start(id, raw: inputField.stringValue) else {
+                // `help` opened the usage window; keep typing here.
+                inputField.stringValue = ""
+                error = nil
+                update(at: Date())
+                focusInput()
+                return
+            }
             inputField.stringValue = ""
             editing = false
             editingLabel = false

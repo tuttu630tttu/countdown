@@ -3,12 +3,16 @@ import CountdownCore
 
 /// ⌘K: type part of an action's name, its menu, its key (⌘N, cmd+n) or its JSON name to find it with its key.
 /// Enter runs the selected action; ⌘Enter opens it in Keyboard Shortcuts to change its key.
+/// `help` or `help every` adds a first row that opens the usage window, as in a timer's input.
 final class CommandSearchController: NSWindowController, NSSearchFieldDelegate, NSTableViewDataSource, NSTableViewDelegate, NSWindowDelegate {
     unowned let app: AppController
     private let field = NSSearchField()
     private let table = NSTableView()
     private let footer = NSTextField(labelWithString: "")
     private var results: [KeyCommand] = KeyCommand.all
+    /// `help` or `help every` typed in the search: the first row opens the usage window there.
+    private var helpRow: HelpTopic?? = nil
+    private var helpRows: Int { helpRow == nil ? 0 : 1 }
     private var keyMonitor: Any?
 
     init(app: AppController) {
@@ -124,13 +128,18 @@ final class CommandSearchController: NSWindowController, NSSearchFieldDelegate, 
 
     private func filter() {
         results = KeyCommand.search(field.stringValue, in: app.keybindings)
+        var helpError: String?
+        helpRow = nil
+        if let line = try? CommandInput.parse(field.stringValue), line.command == .help {
+            do { helpRow = .some(try HelpTopic.resolve(line.object)) } catch { helpError = error.localizedDescription }
+        }
         table.reloadData()
-        if !results.isEmpty {
+        if helpRows + results.count > 0 {
             table.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
             table.scrollRowToVisible(0)
         }
-        footer.stringValue = results.isEmpty ? "見つかりません"
-            : "キーを押すとそのキーで検索 · Enterで実行 · ⌘Enterでキー変更 · Escで閉じる"
+        footer.stringValue = helpError ?? (helpRows + results.count == 0 ? "見つかりません"
+            : "キーを押すとそのキーで検索 · Enterで実行 · ⌘Enterでキー変更 · Escで閉じる")
     }
 
     func controlTextDidChange(_ notification: Notification) { filter() }
@@ -148,15 +157,26 @@ final class CommandSearchController: NSWindowController, NSSearchFieldDelegate, 
     }
 
     private func move(_ step: Int) {
-        guard !results.isEmpty else { return }
-        let row = max(0, min(results.count - 1, table.selectedRow + step))
+        let count = helpRows + results.count
+        guard count > 0 else { return }
+        let row = max(0, min(count - 1, table.selectedRow + step))
         table.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
         table.scrollRowToVisible(row)
     }
 
-    private var selected: KeyCommand? { results.indices.contains(table.selectedRow) ? results[table.selectedRow] : nil }
+    private var selected: KeyCommand? {
+        let index = table.selectedRow - helpRows
+        return results.indices.contains(index) ? results[index] : nil
+    }
+
+    private var helpSelected: Bool { helpRow != nil && table.selectedRow == 0 }
 
     @objc private func runSelected() {
+        if helpSelected, let topic = helpRow {
+            close()
+            app.showUsage(topic, activate: true)
+            return
+        }
         guard let command = selected else { NSSound.beep(); return }
         close()
         // Let the timer window become key again first, so the action reaches it.
@@ -174,10 +194,9 @@ final class CommandSearchController: NSWindowController, NSSearchFieldDelegate, 
 
     func windowDidResignKey(_ notification: Notification) { stopWatchingKeys(); close() }
 
-    func numberOfRows(in tableView: NSTableView) -> Int { results.count }
+    func numberOfRows(in tableView: NSTableView) -> Int { helpRows + results.count }
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
-        let command = results[row]
         let id = tableColumn?.identifier.rawValue ?? ""
         let label = (tableView.makeView(withIdentifier: NSUserInterfaceItemIdentifier(id), owner: self) as? NSTextField)
             ?? {
@@ -186,6 +205,13 @@ final class CommandSearchController: NSWindowController, NSSearchFieldDelegate, 
                 label.lineBreakMode = .byTruncatingTail
                 return label
             }()
+        if let topic = helpRow, row == 0 {
+            label.stringValue = id == "title" ? "使い方を開く" + (topic.map { "：" + $0.title } ?? "") + "  —  help" : ""
+            label.textColor = .labelColor
+            label.alignment = .left
+            return label
+        }
+        let command = results[row - helpRows]
         if id == "title" {
             label.stringValue = command.title + "  —  " + command.group
             label.textColor = app.canPerform(command.id) ? .labelColor : .tertiaryLabelColor

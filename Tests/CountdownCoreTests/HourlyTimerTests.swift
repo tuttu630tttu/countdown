@@ -172,8 +172,8 @@ import Foundation
     }
 
     @Test func tabCompletesOnlyShorterPrefixes() {
-        for text in ["h", "ho", "hour", "hourl", " hou"] { #expect(CommandInput.completion(for: text) == "hourly", "No completion: \(text)") }
-        for text in ["", " ", "hourly", "H", "x", "1h", "hourlyy"] { #expect(CommandInput.completion(for: text) == nil, "Unexpected completion: \(text)") }
+        for text in ["ho", "hour", "hourl", " hou"] { #expect(CommandInput.completion(for: text) == "hourly", "No completion: \(text)") }
+        for text in ["", " ", "hourly", "h", "H", "x", "1h", "hourlyy"] { #expect(CommandInput.completion(for: text) == nil, "Unexpected completion: \(text)") }
     }
 
     @Test func automationsCannotUseTheKeywordAsName() {
