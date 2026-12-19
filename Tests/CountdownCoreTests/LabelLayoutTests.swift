@@ -19,10 +19,4 @@ import Testing
         #expect(LabelLayout.labelHeight(available: 100, ratio: 0.9, minimum: 16, timeMinimum: 24) == 76)
         #expect(LabelLayout.labelHeight(available: 30, ratio: 0.6, minimum: 16, timeMinimum: 24) == 16)
     }
-
-    @Test func shrinkFitsTheWidthDownToTheSmallestSize() {
-        #expect(LabelLayout.fittingFontSize(size: 20, textWidth: 100, available: 200, smallest: 7) == 20)
-        #expect(LabelLayout.fittingFontSize(size: 20, textWidth: 400, available: 200, smallest: 7) == 10)
-        #expect(LabelLayout.fittingFontSize(size: 20, textWidth: 4000, available: 200, smallest: 7) == 7)
-    }
 }

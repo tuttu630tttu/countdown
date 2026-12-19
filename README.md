@@ -99,7 +99,7 @@ open dist/Countdown.app
   - 最小の文字：いつものラベル（11pt）をどこまで小さくするか（標準〜60%）。
   - ラベルの位置：時間の上／下。ラベルと時間はひとかたまりで窓の上下中央に置かれます。
   - ラベルの揃え・時間の揃え：左／中央／右。
-  - 長いラベル：「…」で省略／自動で縮小。
+  - 長いラベル：「…」で省略／折り返して縮小（2行以上に折り返し、それでも入らなければ文字を小さくします）。
 - 長い入力：1行に入りきらないコマンドは折り返して全体を表示します。窓ごと下に伸ばす（初期設定）か、窓の大きさはそのままで下のヒントやボタンの上に重ねて伸ばすかを選べます。
 - settings.json を開くボタンと保存先。
 
@@ -142,7 +142,7 @@ open dist/Countdown.app
 | `compact.labelScale` | 0.6〜1 の数。いつものラベルの文字をどこまで小さくするか（1 が標準） |
 | `compact.labelPosition` | `"top"`（時間の上）`"bottom"`（時間の下） |
 | `compact.labelAlign` `compact.timeAlign` | `"left"` `"center"` `"right"` |
-| `compact.longLabel` | `"truncate"`（…で省略）`"shrink"`（自動で縮小） |
+| `compact.longLabel` | `"truncate"`（…で省略）`"wrap"`（折り返して縮小） |
 | `input.longInput` | `"growWindow"`（窓ごと伸ばす）`"overlay"`（窓の中で重ねる） |
 | そのほか | `true` か `false` |
 

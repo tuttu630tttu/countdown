@@ -566,12 +566,9 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
             if !compactLabel.isHidden {
                 let ratio = CGFloat(prefs.labelRatio)
                 labelHeight = Self.labelHeight(available: h - 2 * margin - gap, ratio: ratio, minimum: rowMinimum)
-                let shrunk = setCompactLabelFont(base: 11 * s * k, height: labelHeight, minimum: rowMinimum, width: w - 16 * s,
-                                                 shrink: prefs.effectiveLongLabelStyle == .shrink)
-                // A label made smaller to fit gives the rest of its row back to the time.
-                if shrunk, let font = compactLabel.font {
-                    labelHeight = max(rowMinimum, ceil(NSLayoutManager().defaultLineHeight(for: font)) + 2)
-                }
+                let cap = max(rowMinimum, h - 2 * margin - gap - rowMinimum * 1.5)
+                labelHeight = fitCompactLabel(base: 11 * s * k, height: labelHeight, minimum: rowMinimum, width: w - 16 * s,
+                                              maxHeight: cap, wrap: prefs.effectiveLongLabelStyle == .wrap)
             }
             let labelRoom = labelHeight > 0 ? labelHeight + gap : 0
             let availableHeight = h - 2 * margin - labelRoom
@@ -635,21 +632,41 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
         }
     }
 
-    /// The label's font grows with its row; with `shrink` a label too wide for `width` gets smaller to fit.
-    /// Returns whether it got smaller than its row.
-    private func setCompactLabelFont(base: CGFloat, height: CGFloat, minimum: CGFloat, width: CGFloat, shrink: Bool) -> Bool {
+    /// Sets the label's font, which grows with its row, and returns the row's height. With `wrap`, a label too
+    /// wide for one line wraps onto as many lines as the row holds (at least two, taking height from the time up to
+    /// `maxHeight`); only when that is not enough does the text get smaller, down to 7pt, past which the end is cut.
+    private func fitCompactLabel(base: CGFloat, height: CGFloat, minimum: CGFloat, width: CGFloat,
+                                 maxHeight: CGFloat, wrap: Bool) -> CGFloat {
         // At the usual height the font is exactly the text-size font, so the defaults look as before.
         let rowSize = height <= minimum ? base
             : floor(CGFloat(LabelLayout.fontSize(baseSize: Double(base), height: Double(height), minimum: Double(minimum))))
-        var size = rowSize
-        if shrink {
-            let textWidth = (compactLabel.stringValue as NSString)
-                .size(withAttributes: [.font: NSFont.systemFont(ofSize: size, weight: .medium)]).width
-            size = CGFloat(LabelLayout.fittingFontSize(size: Double(size), textWidth: Double(textWidth) + 4,
-                                                       available: Double(width), smallest: 7))
+        compactLabel.maximumNumberOfLines = 1
+        compactLabel.cell?.wraps = false
+        compactLabel.lineBreakMode = .byTruncatingTail
+        guard wrap else {
+            if compactLabel.font?.pointSize != rowSize { compactLabel.font = .systemFont(ofSize: rowSize, weight: .medium) }
+            return height
+        }
+        let text = compactLabel.stringValue as NSString
+        var size = rowSize, textHeight: CGFloat = 0, lines = 1
+        while true {
+            let font = NSFont.systemFont(ofSize: size, weight: .medium)
+            let lineHeight = ceil(NSLayoutManager().defaultLineHeight(for: font))
+            lines = max(2, Int(min(height, maxHeight) / lineHeight))
+            textHeight = ceil(text.boundingRect(with: NSSize(width: width - 4, height: .greatestFiniteMagnitude),
+                options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: [.font: font]).height)
+            let fits = textHeight <= lineHeight * CGFloat(lines) + 1 && textHeight + 2 <= maxHeight
+            if fits || size <= 7 { textHeight = min(textHeight, lineHeight * CGFloat(lines)); break }
+            size = max(7, size - 0.5)
         }
         if compactLabel.font?.pointSize != size { compactLabel.font = .systemFont(ofSize: size, weight: .medium) }
-        return size < rowSize
+        compactLabel.maximumNumberOfLines = lines
+        compactLabel.cell?.wraps = true
+        compactLabel.lineBreakMode = .byWordWrapping
+        compactLabel.cell?.truncatesLastVisibleLine = true
+        // A wrapped label takes the lines it needs; a smaller one gives the rest of its row back to the time.
+        let needed = textHeight + 2
+        return max(minimum, min(maxHeight, size < rowSize ? needed : max(height, needed)))
     }
 
     /// Field height for its text: one line is the usual 28pt, and it grows a line at a time to show all of it.

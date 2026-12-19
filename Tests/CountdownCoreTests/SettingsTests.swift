@@ -27,7 +27,7 @@ import Foundation
         preferences.compactLabelPosition = .bottom
         preferences.compactLabelAlignment = .left
         preferences.compactTimeAlignment = .right
-        preferences.longLabelStyle = .shrink
+        preferences.longLabelStyle = .wrap
         preferences.pauseEnabled = true
         preferences.soundEnabled = true
         preferences.notificationsEnabled = true

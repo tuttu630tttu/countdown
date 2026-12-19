@@ -83,13 +83,13 @@ public enum TextAlign: String, Codable, CaseIterable {
 public enum LongLabelStyle: String, Codable, CaseIterable {
     /// Cut the end and show "…".
     case truncate
-    /// Make the text smaller until it fits.
-    case shrink
+    /// Wrap onto more lines, and make the text smaller only when that is not enough.
+    case wrap
 
     public var title: String {
         switch self {
         case .truncate: return "…で省略"
-        case .shrink: return "自動で縮小"
+        case .wrap: return "折り返して縮小"
         }
     }
 }

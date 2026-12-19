@@ -135,7 +135,7 @@ final class SettingsController: NSWindowController, NSTextFieldDelegate {
                 row.spacing = 12
                 advanced.addArrangedSubview(row)
             }
-            longLabel.toolTip = "ラベルが小窓の幅に入りきらないとき、末尾を「…」で省略するか、文字を小さくして全部表示するか。"
+            longLabel.toolTip = "ラベルが小窓の幅に入りきらないとき、1行で末尾を「…」で省略するか、折り返して表示するか（入りきらなければ文字を小さくします）。"
             longInput.addItems(withTitles: LongInputStyle.allCases.map(\.title))
             longInput.setAccessibilityLabel("長い入力の表示")
             longInput.toolTip = "入力が1行に入りきらないとき、窓を下に伸ばすか、窓の大きさはそのままで下のヒントやボタンの上に重ねるか。"
