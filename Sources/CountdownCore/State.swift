@@ -121,6 +121,13 @@ public struct Preferences: Codable, Equatable {
         set { labelRatioSetting = newValue }
     }
     public static let labelRatioRange: ClosedRange<Double> = 0...0.6
+    /// The compact label's smallest text, as a share of the usual 11pt: below 1 the label can be smaller than usual.
+    public var labelScaleSetting: Double?
+    public var labelScale: Double {
+        get { labelScaleSetting ?? 1 }
+        set { labelScaleSetting = newValue }
+    }
+    public static let labelScaleRange: ClosedRange<Double> = 0.6...1
     public var compactLabelPosition: CompactLabelPosition?
     public var effectiveCompactLabelPosition: CompactLabelPosition { compactLabelPosition ?? .top }
     public var compactLabelAlignment: TextAlign?

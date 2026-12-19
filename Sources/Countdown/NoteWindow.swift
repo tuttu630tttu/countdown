@@ -554,32 +554,40 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
         let s = textScale
         if app.note(id)?.isCompact == true {
             look.isHidden = true
-            // The label takes `compact.labelRatio` of the height, above or below the time.
+            // The label takes `compact.labelRatio` of the height, above or below the time, and the two are centred
+            // together, so a wide window's spare height goes to the outer edges, not between label and time.
             let prefs = app.preferences
-            var top: CGFloat = 6 * s, bottom: CGFloat = 6 * s
+            // `compact.labelScale` makes the usual label (11pt text in a 16pt row) smaller.
+            let k = CGFloat(prefs.labelScale)
+            let margin = 4 * s, gap = 2 * s, rowMinimum = 16 * s * k
             compactLabel.alignment = Self.alignment(prefs.effectiveCompactLabelAlignment)
             value.alignment = Self.alignment(prefs.effectiveCompactTimeAlignment)
+            var labelHeight: CGFloat = 0
             if !compactLabel.isHidden {
                 let ratio = CGFloat(prefs.labelRatio)
-                var labelHeight = Self.labelHeight(available: h - 15 * s, ratio: ratio, minimum: 16 * s)
-                let shrunk = setCompactLabelFont(base: 11 * s, height: labelHeight, minimum: 16 * s, width: w - 16 * s,
+                labelHeight = Self.labelHeight(available: h - 2 * margin - gap, ratio: ratio, minimum: rowMinimum)
+                let shrunk = setCompactLabelFont(base: 11 * s * k, height: labelHeight, minimum: rowMinimum, width: w - 16 * s,
                                                  shrink: prefs.effectiveLongLabelStyle == .shrink)
-                // A label made smaller to fit gives the rest of its row back to the time, so no gap opens between them.
+                // A label made smaller to fit gives the rest of its row back to the time.
                 if shrunk, let font = compactLabel.font {
-                    labelHeight = max(16 * s, ceil(NSLayoutManager().defaultLineHeight(for: font)) + 2)
+                    labelHeight = max(rowMinimum, ceil(NSLayoutManager().defaultLineHeight(for: font)) + 2)
                 }
-                let atTop = prefs.effectiveCompactLabelPosition == .top
-                compactLabel.frame = NSRect(x: 8 * s, y: atTop ? 6 * s : h - 6 * s - labelHeight,
-                                            width: w - 16 * s, height: labelHeight)
-                if atTop { top += labelHeight + 3 * s } else { bottom += labelHeight + 3 * s }
             }
-            let availableHeight = h - top - bottom
+            let labelRoom = labelHeight > 0 ? labelHeight + gap : 0
+            let availableHeight = h - 2 * margin - labelRoom
             let reference = NSFont.monospacedDigitSystemFont(ofSize: 36, weight: .medium)
             let measured = (value.stringValue as NSString).size(withAttributes: [.font: reference])
             let scale = min((w - 16 * s) / max(1, measured.width), (availableHeight - 2) / max(1, measured.height))
             value.font = .monospacedDigitSystemFont(ofSize: min(82 * s, max(12, floor(36 * scale))), weight: .medium)
             let height = (value.stringValue as NSString).size(withAttributes: [.font: value.font!]).height + 2
-            value.frame = NSRect(x: 8 * s, y: top + (availableHeight - height) / 2, width: w - 16 * s, height: height)
+            let groupTop = max(margin, (h - labelRoom - height) / 2)
+            if prefs.effectiveCompactLabelPosition == .top {
+                compactLabel.frame = NSRect(x: 8 * s, y: groupTop, width: w - 16 * s, height: labelHeight)
+                value.frame = NSRect(x: 8 * s, y: groupTop + labelRoom, width: w - 16 * s, height: height)
+            } else {
+                value.frame = NSRect(x: 8 * s, y: groupTop, width: w - 16 * s, height: height)
+                compactLabel.frame = NSRect(x: 8 * s, y: groupTop + height + gap, width: w - 16 * s, height: labelHeight)
+            }
             return
         }
         let titleBar = Self.titleBarRoom(s)

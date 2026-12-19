@@ -13,6 +13,9 @@ final class SettingsController: NSWindowController, NSTextFieldDelegate {
     private let labelRatio = NSSlider(value: 0, minValue: Preferences.labelRatioRange.lowerBound,
                                       maxValue: Preferences.labelRatioRange.upperBound, target: nil, action: nil)
     private let labelRatioLabel = NSTextField(labelWithString: "")
+    private let labelScale = NSSlider(value: 1, minValue: Preferences.labelScaleRange.lowerBound,
+                                      maxValue: Preferences.labelScaleRange.upperBound, target: nil, action: nil)
+    private let labelScaleLabel = NSTextField(labelWithString: "")
     private let labelPosition = NSPopUpButton()
     private let labelAlign = NSPopUpButton()
     private let timeAlign = NSPopUpButton()
@@ -109,6 +112,14 @@ final class SettingsController: NSWindowController, NSTextFieldDelegate {
             labelRatio.widthAnchor.constraint(equalToConstant: 156).isActive = true
             labelRatioLabel.widthAnchor.constraint(equalToConstant: 145).isActive = true
             advanced.addArrangedSubview(labelRatioRow)
+            labelScale.setAccessibilityLabel("ラベルの文字の小ささ")
+            labelScale.toolTip = "いつものラベル（11pt）をどこまで小さくするか。右端が標準で、左へ動かすほど小さくなります（60%まで）。"
+            labelScale.isContinuous = true
+            let labelScaleRow = NSStackView(views: [labelScaleLabel, labelScale])
+            labelScaleRow.spacing = 12
+            labelScale.widthAnchor.constraint(equalToConstant: 156).isActive = true
+            labelScaleLabel.widthAnchor.constraint(equalToConstant: 145).isActive = true
+            advanced.addArrangedSubview(labelScaleRow)
             for (popUp, title, items) in [
                 (labelPosition, "ラベルの位置", CompactLabelPosition.allCases.map(\.title)),
                 (labelAlign, "ラベルの揃え", TextAlign.allCases.map(\.title)),
@@ -187,7 +198,7 @@ final class SettingsController: NSWindowController, NSTextFieldDelegate {
                 stack.topAnchor.constraint(equalTo: window.contentView!.topAnchor, constant: 24)
             ])
         }
-        for control in [colors, opacity, floating, displayMode, labelRatio, labelPosition, labelAlign, timeAlign, longLabel, doubleClickAction, longInput, pause, sound, notifications, confetti] as [NSControl] {
+        for control in [colors, opacity, floating, displayMode, labelRatio, labelScale, labelPosition, labelAlign, timeAlign, longLabel, doubleClickAction, longInput, pause, sound, notifications, confetti] as [NSControl] {
             control.target = self
             control.action = #selector(changed(_:))
         }
@@ -211,6 +222,8 @@ final class SettingsController: NSWindowController, NSTextFieldDelegate {
             displayMode.selectItem(at: TimeDisplayMode.allCases.firstIndex(of: prefs.effectiveDisplayMode) ?? 0)
             labelRatio.doubleValue = prefs.labelRatio
             labelRatioLabel.stringValue = Self.labelRatioTitle(prefs.labelRatio)
+            labelScale.doubleValue = prefs.labelScale
+            labelScaleLabel.stringValue = Self.labelScaleTitle(prefs.labelScale)
             labelPosition.selectItem(at: CompactLabelPosition.allCases.firstIndex(of: prefs.effectiveCompactLabelPosition) ?? 0)
             labelAlign.selectItem(at: TextAlign.allCases.firstIndex(of: prefs.effectiveCompactLabelAlignment) ?? 0)
             timeAlign.selectItem(at: TextAlign.allCases.firstIndex(of: prefs.effectiveCompactTimeAlignment) ?? 0)
@@ -233,6 +246,10 @@ final class SettingsController: NSWindowController, NSTextFieldDelegate {
         sound.state = prefs.soundEnabled ? .on : .off
         notifications.state = prefs.notificationsEnabled ? .on : .off
         confetti.state = prefs.confettiEnabled ? .on : .off
+    }
+
+    private static func labelScaleTitle(_ scale: Double) -> String {
+        scale >= 1 ? "最小の文字 標準" : "最小の文字 \(Int((scale * 100).rounded()))%"
     }
 
     private static func labelRatioTitle(_ ratio: Double) -> String {
@@ -341,6 +358,9 @@ final class SettingsController: NSWindowController, NSTextFieldDelegate {
             let ratio = (labelRatio.doubleValue * 100).rounded() / 100
             prefs.labelRatio = ratio < 0.03 ? 0 : ratio
             labelRatioLabel.stringValue = Self.labelRatioTitle(prefs.labelRatio)
+            let scale = (labelScale.doubleValue * 100).rounded() / 100
+            prefs.labelScale = scale > 0.97 ? 1 : scale
+            labelScaleLabel.stringValue = Self.labelScaleTitle(prefs.labelScale)
             prefs.compactLabelPosition = CompactLabelPosition.allCases[max(0, labelPosition.indexOfSelectedItem)]
             prefs.compactLabelAlignment = TextAlign.allCases[max(0, labelAlign.indexOfSelectedItem)]
             prefs.compactTimeAlignment = TextAlign.allCases[max(0, timeAlign.indexOfSelectedItem)]

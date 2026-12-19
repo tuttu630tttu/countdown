@@ -37,6 +37,7 @@ public enum SettingsFile {
         Entry(name: "timer.pause", kind: .bool(\.pauseEnabled)),
         Entry(name: "compact.doubleClick", kind: choices(CompactDoubleClickAction.self, \.title)),
         Entry(name: "compact.labelRatio", kind: .number(\.labelRatio, Preferences.labelRatioRange, example: "0.3")),
+        Entry(name: "compact.labelScale", kind: .number(\.labelScale, Preferences.labelScaleRange, example: "0.8")),
         Entry(name: "compact.labelPosition", kind: choices(CompactLabelPosition.self, \.title)),
         Entry(name: "compact.labelAlign", kind: choices(TextAlign.self, \.title)),
         Entry(name: "compact.timeAlign", kind: choices(TextAlign.self, \.title)),
@@ -116,6 +117,7 @@ public enum SettingsFile {
         preferences.compactDoubleClickAction = preferences.effectiveCompactDoubleClickAction
         preferences.longInputStyle = preferences.effectiveLongInputStyle
         preferences.labelRatio = preferences.labelRatio
+        preferences.labelScale = preferences.labelScale
         preferences.compactLabelPosition = preferences.effectiveCompactLabelPosition
         preferences.compactLabelAlignment = preferences.effectiveCompactLabelAlignment
         preferences.compactTimeAlignment = preferences.effectiveCompactTimeAlignment

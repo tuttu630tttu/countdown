@@ -23,6 +23,7 @@ import Foundation
         preferences.compactDoubleClickAction = .label
         preferences.longInputStyle = .overlay
         preferences.labelRatio = 0.35
+        preferences.labelScale = 0.75
         preferences.compactLabelPosition = .bottom
         preferences.compactLabelAlignment = .left
         preferences.compactTimeAlignment = .right
@@ -43,6 +44,7 @@ import Foundation
         #expect(text.contains("\"newTimer.opacity\": 0.70"))
         #expect(text.contains("\"finish.sound\": false"))
         #expect(text.contains("\"compact.labelRatio\": 0.00"))
+        #expect(text.contains("\"compact.labelScale\": 1.00"))
         #expect(text.contains("\"compact.labelPosition\": \"top\""))
         #expect(text.contains("\"compact.labelAlign\": \"center\""))
         #expect(text.contains("\"compact.longLabel\": \"truncate\""))
@@ -87,6 +89,7 @@ import Foundation
         #expect(message(#"{ "newTimer.opacity": "0.5" }"#).contains("までの数"))
         #expect(message(#"{ "compact.labelRatio": 0.9 }"#).contains("0.0 から 0.6"))
         #expect(message(#"{ "compact.labelRatio": 0.9 }"#).contains("例: 0.3"))
+        #expect(message(#"{ "compact.labelScale": 0.5 }"#).contains("0.6 から 1.0"))
         #expect(message(#"{ "timer.display": "seconds" "#).contains("JSONの形"))
         #expect(message(#"[ "timer.display" ]"#).contains("JSONの形"))
     }
