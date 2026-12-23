@@ -5,7 +5,9 @@ import CountdownCore
 final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation, UNUserNotificationCenterDelegate {
     var state = AppState()
     /// The ⌘, settings, from settings.json.
-    private(set) var preferences = Preferences()
+    private(set) var preferences = Preferences() {
+        didSet { if preferences.overFullScreen != oldValue.overFullScreen { recreateWindows() } }
+    }
     private(set) var settingsError: String?
     private var settingsData: Data?
     private var lastSettingsErrorShown: String?
@@ -205,7 +207,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation
         if keyboardWindow == nil { keyboardWindow = KeyboardShortcutsController(app: self) }
         keyboardWindow?.reload()
         keyboardWindow?.showWindow(nil)
-        keyboardWindow?.window?.makeKeyAndOrderFront(nil)
+        bringForward(keyboardWindow?.window)
         if let id { keyboardWindow?.beginRecording(id) }
     }
 
@@ -268,7 +270,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation
         if automationWindow == nil { automationWindow = AutomationSettingsController(app: self) }
         automationWindow?.refreshIfUnedited()
         automationWindow?.showWindow(nil)
-        automationWindow?.window?.makeKeyAndOrderFront(nil)
+        bringForward(automationWindow?.window)
         automationWindow?.showLoadError(automationError)
     }
 
@@ -302,6 +304,36 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation
         if let window = controller.window { NSApp.addWindowsItem(window, title: window.title, filename: false) }
         controller.saveFrame()
         if focus { controller.focusInput() }
+    }
+
+    /// Shows every open timer in a new window, for a setting that a window only takes when it is created.
+    private func recreateWindows() {
+        let key = NSApp.keyWindow
+        for note in state.open {
+            guard let old = controllers[note.id], let oldWindow = old.window else { continue }
+            let wasKey = oldWindow === key
+            let wasMiniaturized = oldWindow.isMiniaturized
+            NSApp.removeWindowsItem(oldWindow)
+            old.closeForReplacement()
+            // Read again: closing stored the window's latest frame.
+            guard let current = self.note(note.id) else { continue }
+            let controller = NoteWindowController(note: current, app: self)
+            controllers[note.id] = controller
+            controller.continueInput(from: old)
+            guard let window = controller.window else { continue }
+            if wasMiniaturized { window.miniaturize(nil) }
+            else if wasKey { window.makeKeyAndOrderFront(nil) }
+            else { window.orderFront(nil) }
+            NSApp.addWindowsItem(window, title: window.title, filename: false)
+        }
+        if let key, key.isVisible { key.makeKeyAndOrderFront(nil) }
+    }
+
+    /// Opens an ordinary window. A timer over another app's full screen can ask for one while Countdown is not
+    /// the active app, and the window would stay hidden on the desktop.
+    private func bringForward(_ window: NSWindow?) {
+        NSApp.activate(ignoringOtherApps: true)
+        window?.makeKeyAndOrderFront(nil)
     }
 
     @objc func newTimer(_ sender: Any?) {
@@ -472,7 +504,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation
         if settings == nil { settings = SettingsController(app: self, noteID: nil) }
         settings?.reload()
         settings?.showWindow(nil)
-        settings?.window?.makeKeyAndOrderFront(nil)
+        bringForward(settings?.window)
     }
 
     /// The 一般 tab's button: the look for new timers, given to every open timer too.
@@ -489,7 +521,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation
         if appearanceWindows[id] == nil { appearanceWindows[id] = SettingsController(app: self, noteID: id) }
         appearanceWindows[id]?.reload()
         appearanceWindows[id]?.showWindow(nil)
-        appearanceWindows[id]?.window?.makeKeyAndOrderFront(nil)
+        bringForward(appearanceWindows[id]?.window)
     }
 
     func preferencesChanged(_ preferences: Preferences) {
@@ -531,6 +563,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation
     }
 
     func showError(_ message: String) {
+        // The answer to something done in a timer over another app's full screen must not open out of sight.
+        if NSApp.keyWindow != nil { NSApp.activate(ignoringOtherApps: true) }
         let alert = NSAlert()
         alert.messageText = "Countdown"
         alert.informativeText = message
@@ -544,10 +578,15 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation
         }
         // A borderless timer can be visible without a key or main window after
         // changing its style mask. Keep menu actions bound to the front timer.
-        for window in NSApp.orderedWindows where window.isVisible && !window.isMiniaturized {
-            if let controller = controllers.values.first(where: { $0.window === window }) { return controller }
+        // `NSApp.orderedWindows` leaves out panels, which timers are.
+        var front: NoteWindowController?
+        NSApp.enumerateWindows(options: .orderedFrontToBack) { window, stop in
+            guard window.isVisible, !window.isMiniaturized,
+                  let controller = self.controllers.values.first(where: { $0.window === window }) else { return }
+            front = controller
+            stop.pointee = true
         }
-        return nil
+        return front
     }
 
     @objc private func editActive(_ sender: Any?) { active?.editTime() }
@@ -593,6 +632,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation
     @objc private func shrinkText(_ sender: Any?) { active?.zoom(.text, -1) }
 
     @objc private func showHelp(_ sender: Any?) {
+        NSApp.activate(ignoringOtherApps: true)
         let alert = NSAlert()
         alert.messageText = "時間の付箋を置く"
         alert.informativeText = "17:45 / 1745 / 17 / 9:5:3 → 次に来るその時刻\n3m / 1h30m / 90s → 今からその長さ\n:00 / :30 → 次に来るその分\nevery 30m / every 12:00 → 終わるたびに繰り返す（-c 3 で3回）\nhourly → 毎時ちょうど（every :00 と同じ）\n保存したオートメーション名 → 区間を順番に実行\n名前の候補は↑↓とEnterで選択\n⌘, の「オートメーションを作成・管理…」で編集\n\n空欄でEnter → 前回の指定を再利用\nラベル欄でTab → 時間入力へ切り替え\nラベル欄でEnter → 未開始・終了後は時間入力／実行中は編集終了\n数字をダブルクリック → 時間を変更\nカレンダーボタン → 終了日時を指定\nスライダーボタン → この窓の外観\n\n\(shortcutHelp)\n\n設定で表示を分・時:分:秒・自動から選べます。\n詳細タブの「残り時間の書式」で自由な形にもできます（D=日 H=時 M=分 S=秒、HH で0埋め、M/30 は30分刻み、#30M は30分が何個分、[ ] は0なら隠す、'...' はそのまま。例: [H:]MM:SS）。\n小窓でもラベルがあれば表示します。\n小窓のダブルクリック動作は設定で選べます。\n最小化やスリープでも時間は進みます。\n\n閉じた窓は直近30件まで復元できます。\n閉じた窓は通知せず、復元時に元の締切から表示します。"

@@ -18,6 +18,7 @@ import Foundation
         preferences.appearance.color = .purple
         preferences.appearance.opacity = 0.45
         preferences.appearance.floating = false
+        preferences.overFullScreen = true
         preferences.displayMode = .automatic
         preferences.timeFormat = "[H時間]MM'分'"
         preferences.compactDoubleClickAction = .label
@@ -40,6 +41,7 @@ import Foundation
         let text = String(decoding: SettingsFile.encode(Preferences()), as: UTF8.self)
         for name in SettingsFile.names { #expect(text.contains("\"\(name)\":")) }
         #expect(text.contains("\"timer.display\": \"minutes\""))
+        #expect(text.contains("\"window.overFullScreen\": false"))
         #expect(text.contains("\"timer.format\": \"\""))
         #expect(text.contains("\"newTimer.opacity\": 0.70"))
         #expect(text.contains("\"finish.sound\": false"))
@@ -61,6 +63,7 @@ import Foundation
         let preferences = try decode(#"{ "finish.sound": true }"#)
         #expect(preferences.soundEnabled)
         #expect(!preferences.pauseEnabled)
+        #expect(!preferences.overFullScreen)
         #expect(preferences.effectiveDisplayMode == .minutes)
         #expect(preferences.appearance == Appearance())
         #expect(try decode("{}") == decode(String(decoding: SettingsFile.encode(Preferences()), as: UTF8.self)))

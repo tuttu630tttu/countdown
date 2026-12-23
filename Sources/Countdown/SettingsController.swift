@@ -9,6 +9,7 @@ final class SettingsController: NSWindowController, NSTextFieldDelegate {
                                    maxValue: Appearance.opacityRange.upperBound, target: nil, action: nil)
     private let opacityLabel = NSTextField(labelWithString: "")
     private let floating = NSButton(checkboxWithTitle: "最前面に表示", target: nil, action: nil)
+    private let overFullScreen = NSButton(checkboxWithTitle: "ほかのアプリのフルスクリーンにも重ねる", target: nil, action: nil)
     private let displayMode = NSPopUpButton()
     /// One slider for both label settings: left of the middle mark makes the usual label smaller
     /// (`compact.labelScale`), right of it gives the label a share of the height (`compact.labelRatio`).
@@ -74,6 +75,8 @@ final class SettingsController: NSWindowController, NSTextFieldDelegate {
             let displayRow = NSStackView(views: [NSTextField(labelWithString: "残り時間の表示"), displayMode])
             displayRow.spacing = 16
             stack.addArrangedSubview(displayRow)
+            overFullScreen.toolTip = "「最前面に表示」がオンのタイマーを、フルスクリーンのアプリの上にも表示します。オンの間は、タイマーをクリックしても、メニューバーは使用中のアプリのままです。"
+            stack.addArrangedSubview(overFullScreen)
             for control in [sound, notifications, confetti] { stack.addArrangedSubview(control) }
             let footer = NSTextField(wrappingLabelWithString: "音・通知・紙吹雪は初期OFFです。\nスリープ中に終了した場合は、復帰後の終了表示のみ。")
             footer.font = .systemFont(ofSize: 11)
@@ -193,7 +196,7 @@ final class SettingsController: NSWindowController, NSTextFieldDelegate {
                 stack.topAnchor.constraint(equalTo: window.contentView!.topAnchor, constant: 24)
             ])
         }
-        for control in [colors, opacity, floating, displayMode, labelSize, labelPosition, labelAlign, timeAlign, longLabel, doubleClickAction, longInput, pause, sound, notifications, confetti] as [NSControl] {
+        for control in [colors, opacity, floating, overFullScreen, displayMode, labelSize, labelPosition, labelAlign, timeAlign, longLabel, doubleClickAction, longInput, pause, sound, notifications, confetti] as [NSControl] {
             control.target = self
             control.action = #selector(changed(_:))
         }
@@ -214,6 +217,7 @@ final class SettingsController: NSWindowController, NSTextFieldDelegate {
         opacityLabel.stringValue = String(format: "背景の不透明度 %.2f", look.opacity)
         floating.state = look.floating ? .on : .off
         if noteID == nil {
+            overFullScreen.state = prefs.overFullScreen ? .on : .off
             displayMode.selectItem(at: TimeDisplayMode.allCases.firstIndex(of: prefs.effectiveDisplayMode) ?? 0)
             labelSize.doubleValue = prefs.labelRatio > 0 ? prefs.labelRatio : prefs.labelScale - 1
             showLabelSize(prefs)
@@ -347,6 +351,7 @@ final class SettingsController: NSWindowController, NSTextFieldDelegate {
         } else {
             var prefs = app.preferences
             prefs.appearance = look
+            prefs.overFullScreen = overFullScreen.state == .on
             prefs.displayMode = TimeDisplayMode.allCases[max(0, displayMode.indexOfSelectedItem)]
             prefs.showSeconds = prefs.displayMode == .seconds
             // The slider stops on its marks; only moving it changes the values, so a value between marks written

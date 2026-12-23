@@ -14,13 +14,15 @@ final class CommandSearchController: NSWindowController, NSSearchFieldDelegate, 
     init(app: AppController) {
         self.app = app
         let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 480, height: 360),
-                            styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
+                            styleMask: [.titled, .closable, .fullSizeContentView, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.title = "操作を検索"
         panel.titleVisibility = .hidden
         panel.titlebarAppearsTransparent = true
         panel.isFloatingPanel = true
         panel.level = .modalPanel
-        panel.hidesOnDeactivate = true
+        // Also opens from a timer over another app's full screen, while Countdown is not the active app.
+        // It closes itself when it loses the keyboard.
+        panel.hidesOnDeactivate = false
         panel.isReleasedWhenClosed = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         super.init(window: panel)

@@ -88,6 +88,7 @@ open dist/Countdown.app
 **一般**
 - 新しい窓の色・不透明度・最前面表示。「開いているタイマーにも適用」で、いま開いている窓にもまとめて反映できます。
 - 時間の表示：分／時:分:秒／自動。
+- ほかのアプリのフルスクリーンにも重ねる：「最前面に表示」がオンのタイマーを、フルスクリーンのアプリの上にも表示します。オンの間は、タイマーをクリックしても使用中のアプリが前面のままなので、メニューバーはCountdownに切り替わりません。タイマーへの入力やショートカットはそのまま使えます。
 - 終了時の音・システム通知・紙吹雪。
 - オートメーションとキーボードショートカットの画面を開くボタン。
 
@@ -103,7 +104,7 @@ open dist/Countdown.app
 - settings.json を開くボタンと保存先。
 
 初期設定は最前面表示ON、背景の不透明度0.7、分表示です。
-音・通知・紙吹雪・一時停止機能は初期OFFです。
+フルスクリーンへの重ね表示・音・通知・紙吹雪・一時停止機能は初期OFFです。
 
 設定は保存フォルダの `settings.json` に入っていて、直接書き換えることもできます。
 設定画面の「詳細」タブの「settings.json を開く」で開き、保存してCountdownに戻ると反映されます。
@@ -113,6 +114,7 @@ open dist/Countdown.app
   "newTimer.color": "yellow",
   "newTimer.opacity": 0.70,
   "newTimer.floating": true,
+  "window.overFullScreen": false,
   "timer.display": "minutes",
   "timer.format": "",
   "timer.pause": false,

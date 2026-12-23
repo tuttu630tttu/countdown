@@ -136,6 +136,12 @@ public struct Preferences: Codable, Equatable {
     public var effectiveCompactTimeAlignment: TextAlign { compactTimeAlignment ?? .center }
     public var longLabelStyle: LongLabelStyle?
     public var effectiveLongLabelStyle: LongLabelStyle { longLabelStyle ?? .truncate }
+    /// Whether timers also show over another app's full-screen window.
+    public var overFullScreenSetting: Bool?
+    public var overFullScreen: Bool {
+        get { overFullScreenSetting ?? false }
+        set { overFullScreenSetting = newValue }
+    }
     public var pauseEnabled = false
     public var soundEnabled = false
     public var notificationsEnabled = false
