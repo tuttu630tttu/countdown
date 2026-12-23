@@ -14,6 +14,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation
     private var settings: SettingsController?
     private var spaceObserver: NSObjectProtocol?
     private var spaceTimeout: DispatchWorkItem?
+    private var afterSpaceChange: (() -> Void)?
     private var appearanceWindows: [UUID: SettingsController] = [:]
     private var automationWindow: AutomationSettingsController?
     private var keyboardWindow: KeyboardShortcutsController?
@@ -362,8 +363,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation
         // ⌘W would close the timer. Ask once more then, but not at some later, unrelated switch.
         spaceObserver = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main) { [weak self, weak window] _ in
-            self?.stopWaitingForSpace()
             if let window, window.isVisible { window.makeKeyAndOrderFront(nil) }
+            self?.stopWaitingForSpace()
         }
         let timeout = DispatchWorkItem { [weak self] in self?.stopWaitingForSpace() }
         spaceTimeout = timeout
@@ -372,7 +373,16 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation
 
     /// A timer that isn't shown over a full screen opens on the desktop, not over the full screen where it was asked for.
     private func leaveFullScreen(for note: TimerNote) {
-        if hasTimerOverFullScreen, !note.appearance.showsOverFullScreen { bringForward(controllers[note.id]?.window) }
+        guard hasTimerOverFullScreen, !note.appearance.showsOverFullScreen,
+              let window = controllers[note.id]?.window else { return }
+        // macOS stays on the full screen for a window that is on every desktop, where it can't be seen. Keep it on
+        // the desktop until that is shown, then let it follow again.
+        window.collectionBehavior = [.managed, .participatesInCycle, .fullScreenAuxiliary]
+        bringForward(window)
+        afterSpaceChange = { [weak self] in
+            guard let self, let current = self.note(note.id) else { return }
+            self.controllers[note.id]?.applyAppearance(current.appearance)
+        }
     }
 
     /// Shows a message with only an OK button. Over another app's full screen a separate dialog opens out of sight
@@ -391,6 +401,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation
         spaceTimeout = nil
         if let spaceObserver { NSWorkspace.shared.notificationCenter.removeObserver(spaceObserver) }
         spaceObserver = nil
+        let settle = afterSpaceChange
+        afterSpaceChange = nil
+        settle?()
     }
 
     @objc func newTimer(_ sender: Any?) {
