@@ -5,9 +5,7 @@ import CountdownCore
 final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation, UNUserNotificationCenterDelegate {
     var state = AppState()
     /// The ⌘, settings, from settings.json.
-    private(set) var preferences = Preferences() {
-        didSet { if preferences.overFullScreen != oldValue.overFullScreen { recreateWindows() } }
-    }
+    private(set) var preferences = Preferences()
     private(set) var settingsError: String?
     private var settingsData: Data?
     private var lastSettingsErrorShown: String?
@@ -308,8 +306,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation
         if focus { controller.focusInput() }
     }
 
-    /// Over another app's full screen, for timers that follow: the others stay on their desktop.
-    func showsOverFullScreen(_ look: Appearance) -> Bool { preferences.overFullScreen && look.followsSpaces }
+    /// Whether something may be asked for from a timer over another app's full screen.
+    private var hasTimerOverFullScreen: Bool { state.open.contains { $0.appearance.showsOverFullScreen } }
 
     /// Shows a timer's changed look in its window.
     func appearanceChanged(_ id: UUID) {
@@ -323,7 +321,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation
     private func recreateWindows() {
         let changed = state.open.filter { note in
             guard let window = controllers[note.id]?.window else { return false }
-            return window.styleMask.contains(.nonactivatingPanel) != showsOverFullScreen(note.appearance)
+            return window.styleMask.contains(.nonactivatingPanel) != note.appearance.showsOverFullScreen
         }
         guard !changed.isEmpty else { return }
         let key = NSApp.keyWindow
@@ -359,7 +357,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation
         stopWaitingForSpace()
         NSApp.activate(ignoringOtherApps: true)
         window?.makeKeyAndOrderFront(nil)
-        guard preferences.overFullScreen, let window else { return }
+        guard hasTimerOverFullScreen, let window else { return }
         // Leaving another app's full screen, the timer there keeps the keyboard until the desktop is shown, so
         // ⌘W would close the timer. Ask once more then, but not at some later, unrelated switch.
         spaceObserver = NSWorkspace.shared.notificationCenter.addObserver(
@@ -372,16 +370,16 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation
         DispatchQueue.main.asyncAfter(deadline: .now() + 2, execute: timeout)
     }
 
-    /// A timer that stays on one desktop opens there, not over the full screen where it was asked for.
+    /// A timer that isn't shown over a full screen opens on the desktop, not over the full screen where it was asked for.
     private func leaveFullScreen(for note: TimerNote) {
-        if preferences.overFullScreen, !note.appearance.followsSpaces { bringForward(controllers[note.id]?.window) }
+        if hasTimerOverFullScreen, !note.appearance.showsOverFullScreen { bringForward(controllers[note.id]?.window) }
     }
 
     /// Shows a message with only an OK button. Over another app's full screen a separate dialog opens out of sight
     /// but still takes the keyboard; a sheet on the timer in use shows there.
     private func show(_ alert: NSAlert) {
-        if preferences.overFullScreen,
-           let window = NSApp.keyWindow.flatMap({ $0.sheetParent ?? $0 }) as? CountdownWindow {
+        if let window = NSApp.keyWindow.flatMap({ $0.sheetParent ?? $0 }) as? CountdownWindow,
+           window.styleMask.contains(.nonactivatingPanel) {
             alert.beginSheetModal(for: window)
             return
         }
@@ -674,6 +672,12 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation
         appearanceChanged(active.id)
         appearanceWindows[active.id]?.reload()
     }
+    @objc private func overFullScreenActive(_ sender: Any?) {
+        guard let active else { return }
+        modify(active.id) { $0.appearance.overFullScreen.toggle() }
+        appearanceChanged(active.id)
+        appearanceWindows[active.id]?.reload()
+    }
     @objc private func followSpacesActive(_ sender: Any?) {
         guard let active else { return }
         modify(active.id) { $0.appearance.followsSpaces.toggle() }
@@ -736,6 +740,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation
         case #selector(followSpacesActive(_:)):
             item.state = active.flatMap { note($0.id)?.appearance.followsSpaces } == true ? .on : .off
             return active != nil
+        case #selector(overFullScreenActive(_:)):
+            let look = active.flatMap { note($0.id)?.appearance }
+            item.state = look?.overFullScreen == true ? .on : .off
+            return look.map { $0.floating && $0.followsSpaces } ?? false
         case #selector(controlsActive(_:)):
             item.title = active.flatMap { note($0.id)?.isCompact } == true ? "操作UIを表示" : "操作UIを隠す"
             return active != nil
@@ -813,6 +821,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation
         add(view, "view.toggleControls", #selector(controlsActive(_:)), target: self, title: "操作UIを隠す")
         add(view, "view.float", #selector(floatActive(_:)), target: self)
         add(view, "view.followSpaces", #selector(followSpacesActive(_:)), target: self)
+        add(view, "view.overFullScreen", #selector(overFullScreenActive(_:)), target: self)
         add(view, "view.appearance", #selector(appearanceActive(_:)), target: self)
         view.addItem(.separator())
         add(view, "zoom.in", #selector(zoomIn(_:)), target: self)

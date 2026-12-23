@@ -230,8 +230,8 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
         self.id = note.id
         self.app = app
         var style: NSWindow.StyleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
-        // AppKit only fully honours this flag at creation, so changing the setting recreates the windows.
-        if app.showsOverFullScreen(note.appearance) { style.insert(.nonactivatingPanel) }
+        // AppKit only fully honours this flag at creation, so changing the setting recreates the window.
+        if note.appearance.showsOverFullScreen { style.insert(.nonactivatingPanel) }
         let window = CountdownWindow(contentRect: NSRect(x: 0, y: 0, width: 286, height: 196),
             styleMask: style, backing: .buffered, defer: false)
         super.init(window: window)
@@ -311,7 +311,7 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
             button.action = action
         }
         setIcon(details, symbol: "calendar", label: "終了日時を指定")
-        setIcon(look, symbol: "slider.horizontal.3", label: "色・不透明度・最前面表示・デスクトップへの追従")
+        setIcon(look, symbol: "slider.horizontal.3", label: "色・不透明度・最前面表示・デスクトップへの追従・フルスクリーンへの重ね表示")
         // The input comes last so, in the overlay style, a long command lies over the hint and buttons below it.
         for view in [labelField, compactLabel, value, hint, start, details, look, pause, inputField] { surface.addSubview(view) }
         if !note.isCompact, note.pausedRemaining == nil, note.deadline == nil || note.isFinished(at: Date()) {

@@ -37,7 +37,7 @@ final class SettingsController: NSWindowController, NSTextFieldDelegate {
     init(app: AppController, noteID: UUID?) {
         self.app = app
         self.noteID = noteID
-        let height: CGFloat = noteID == nil ? 520 : 238
+        let height: CGFloat = noteID == nil ? 520 : 270
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 370, height: height),
             styleMask: [.titled, .closable], backing: .buffered, defer: false)
         window.title = noteID == nil ? "設定" : "このタイマーの外観"
@@ -64,10 +64,15 @@ final class SettingsController: NSWindowController, NSTextFieldDelegate {
         stack.addArrangedSubview(floating)
         followsSpaces.toolTip = "オフにすると、タイマーは今のデスクトップにとどまります。ほかのアプリのフルスクリーンにも重なりません。"
         stack.addArrangedSubview(followsSpaces)
+        overFullScreen.toolTip = "フルスクリーンのアプリの上にも表示します。上の2つがオンのときに選べます。オンの間は、タイマーをクリックしても、メニューバーは使用中のアプリのままです。"
+        // Set in, because it depends on the two above.
+        let overFullScreenRow = NSStackView(views: [overFullScreen])
+        overFullScreenRow.edgeInsets = NSEdgeInsets(top: 0, left: 18, bottom: 0, right: 0)
+        stack.addArrangedSubview(overFullScreenRow)
         if noteID == nil {
             let applyToOpen = NSButton(title: "開いているタイマーにも適用", target: self, action: #selector(applyToOpenTimers))
             applyToOpen.bezelStyle = .rounded
-            applyToOpen.toolTip = "上の色・不透明度・最前面表示・デスクトップへの追従を、いま開いているタイマーすべてに反映します。"
+            applyToOpen.toolTip = "上の色・不透明度・最前面表示・デスクトップへの追従・フルスクリーンへの重ね表示を、いま開いているタイマーすべてに反映します。"
             stack.addArrangedSubview(applyToOpen)
             // 一般: what most people change. 詳細: behaviour left to taste, and the settings file.
             let heading = NSTextField(labelWithString: "すべてのタイマーに適用")
@@ -78,8 +83,6 @@ final class SettingsController: NSWindowController, NSTextFieldDelegate {
             let displayRow = NSStackView(views: [NSTextField(labelWithString: "残り時間の表示"), displayMode])
             displayRow.spacing = 16
             stack.addArrangedSubview(displayRow)
-            overFullScreen.toolTip = "「最前面に表示」と「デスクトップを切り替えてもついてくる」がオンのタイマーを、フルスクリーンのアプリの上にも表示します。オンの間は、タイマーをクリックしても、メニューバーは使用中のアプリのままです。"
-            stack.addArrangedSubview(overFullScreen)
             for control in [sound, notifications, confetti] { stack.addArrangedSubview(control) }
             let footer = NSTextField(wrappingLabelWithString: "音・通知・紙吹雪は初期OFFです。\nスリープ中に終了した場合は、復帰後の終了表示のみ。")
             footer.font = .systemFont(ofSize: 11)
@@ -220,8 +223,9 @@ final class SettingsController: NSWindowController, NSTextFieldDelegate {
         opacityLabel.stringValue = String(format: "背景の不透明度 %.2f", look.opacity)
         floating.state = look.floating ? .on : .off
         followsSpaces.state = look.followsSpaces ? .on : .off
+        overFullScreen.state = look.overFullScreen ? .on : .off
+        overFullScreen.isEnabled = look.floating && look.followsSpaces
         if noteID == nil {
-            overFullScreen.state = prefs.overFullScreen ? .on : .off
             displayMode.selectItem(at: TimeDisplayMode.allCases.firstIndex(of: prefs.effectiveDisplayMode) ?? 0)
             labelSize.doubleValue = prefs.labelRatio > 0 ? prefs.labelRatio : prefs.labelScale - 1
             showLabelSize(prefs)
@@ -323,7 +327,7 @@ final class SettingsController: NSWindowController, NSTextFieldDelegate {
         guard count > 0 else { return }
         let alert = NSAlert()
         alert.messageText = "開いている\(count)個のタイマーに適用しますか？"
-        alert.informativeText = "色・不透明度・最前面表示・デスクトップへの追従が、ここで選んだものに変わります。窓ごとに変えていた外観は元に戻せません。"
+        alert.informativeText = "色・不透明度・最前面表示・デスクトップへの追従・フルスクリーンへの重ね表示が、ここで選んだものに変わります。窓ごとに変えていた外観は元に戻せません。"
         alert.addButton(withTitle: "適用")
         alert.addButton(withTitle: "キャンセル")
         guard let window else { return }
@@ -349,6 +353,8 @@ final class SettingsController: NSWindowController, NSTextFieldDelegate {
         look.opacity = opacity.doubleValue
         look.floating = floating.state == .on
         look.followsSpaces = followsSpaces.state == .on
+        look.overFullScreen = overFullScreen.state == .on
+        overFullScreen.isEnabled = look.floating && look.followsSpaces
         opacityLabel.stringValue = String(format: "背景の不透明度 %.2f", look.opacity)
         if let noteID {
             app.modify(noteID) { $0.appearance = look }
@@ -356,7 +362,6 @@ final class SettingsController: NSWindowController, NSTextFieldDelegate {
         } else {
             var prefs = app.preferences
             prefs.appearance = look
-            prefs.overFullScreen = overFullScreen.state == .on
             prefs.displayMode = TimeDisplayMode.allCases[max(0, displayMode.indexOfSelectedItem)]
             prefs.showSeconds = prefs.displayMode == .seconds
             // The slider stops on its marks; only moving it changes the values, so a value between marks written

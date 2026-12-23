@@ -33,7 +33,7 @@ public enum SettingsFile {
         Entry(name: "newTimer.opacity", kind: .number(\.appearance.opacity, Appearance.opacityRange, example: "0.7")),
         Entry(name: "newTimer.floating", kind: .bool(\.appearance.floating)),
         Entry(name: "newTimer.followSpaces", kind: .bool(\.appearance.followsSpaces)),
-        Entry(name: "window.overFullScreen", kind: .bool(\.overFullScreen)),
+        Entry(name: "newTimer.overFullScreen", kind: .bool(\.appearance.overFullScreen)),
         Entry(name: "timer.display", kind: choices(TimeDisplayMode.self, \.title)),
         Entry(name: "timer.format", kind: .timeFormat),
         Entry(name: "timer.pause", kind: .bool(\.pauseEnabled)),
@@ -118,7 +118,6 @@ public enum SettingsFile {
         preferences.displayMode = preferences.effectiveDisplayMode
         preferences.compactDoubleClickAction = preferences.effectiveCompactDoubleClickAction
         preferences.longInputStyle = preferences.effectiveLongInputStyle
-        preferences.overFullScreen = preferences.overFullScreen
         preferences.labelRatio = preferences.labelRatio
         preferences.labelScale = preferences.labelScale
         preferences.compactLabelPosition = preferences.effectiveCompactLabelPosition

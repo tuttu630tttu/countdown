@@ -21,6 +21,10 @@ public struct Appearance: Codable, Equatable {
     public var floating = true
     /// Shown on every desktop. When false the timer stays on the desktop where it is.
     public var followsSpaces = true
+    /// Also shown over another app's full screen; see `showsOverFullScreen`.
+    public var overFullScreen = false
+    /// Only a timer in front of other windows on every desktop can also be over a full-screen one.
+    public var showsOverFullScreen: Bool { overFullScreen && floating && followsSpaces }
     public static let opacityRange = 0.15...1.0
     public init() {}
 
@@ -29,8 +33,9 @@ public struct Appearance: Codable, Equatable {
         color = try container.decode(NoteColor.self, forKey: .color)
         opacity = try container.decode(Double.self, forKey: .opacity)
         floating = try container.decode(Bool.self, forKey: .floating)
-        // Missing in files from versions where every timer followed.
+        // Missing in files from versions where every timer followed and none was over a full screen.
         followsSpaces = try container.decodeIfPresent(Bool.self, forKey: .followsSpaces) ?? true
+        overFullScreen = try container.decodeIfPresent(Bool.self, forKey: .overFullScreen) ?? false
     }
 }
 
@@ -147,12 +152,6 @@ public struct Preferences: Codable, Equatable {
     public var effectiveCompactTimeAlignment: TextAlign { compactTimeAlignment ?? .center }
     public var longLabelStyle: LongLabelStyle?
     public var effectiveLongLabelStyle: LongLabelStyle { longLabelStyle ?? .truncate }
-    /// Whether timers also show over another app's full-screen window.
-    public var overFullScreenSetting: Bool?
-    public var overFullScreen: Bool {
-        get { overFullScreenSetting ?? false }
-        set { overFullScreenSetting = newValue }
-    }
     public var pauseEnabled = false
     public var soundEnabled = false
     public var notificationsEnabled = false
