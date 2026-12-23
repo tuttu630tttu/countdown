@@ -356,6 +356,17 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation
         DispatchQueue.main.asyncAfter(deadline: .now() + 2, execute: timeout)
     }
 
+    /// Shows a message with only an OK button. Over another app's full screen a separate dialog opens out of sight
+    /// but still takes the keyboard; a sheet on the timer in use shows there.
+    private func show(_ alert: NSAlert) {
+        if preferences.overFullScreen,
+           let window = NSApp.keyWindow.flatMap({ $0.sheetParent ?? $0 }) as? CountdownWindow {
+            alert.beginSheetModal(for: window)
+            return
+        }
+        alert.runModal()
+    }
+
     private func stopWaitingForSpace() {
         spaceTimeout?.cancel()
         spaceTimeout = nil
@@ -590,12 +601,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation
     }
 
     func showError(_ message: String) {
-        // The answer to something done in a timer over another app's full screen must not open out of sight.
-        if NSApp.keyWindow != nil { NSApp.activate(ignoringOtherApps: true) }
         let alert = NSAlert()
         alert.messageText = "Countdown"
         alert.informativeText = message
-        alert.runModal()
+        show(alert)
     }
 
     private var active: NoteWindowController? {
@@ -659,12 +668,11 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation
     @objc private func shrinkText(_ sender: Any?) { active?.zoom(.text, -1) }
 
     @objc private func showHelp(_ sender: Any?) {
-        NSApp.activate(ignoringOtherApps: true)
         let alert = NSAlert()
         alert.messageText = "時間の付箋を置く"
         alert.informativeText = "17:45 / 1745 / 17 / 9:5:3 → 次に来るその時刻\n3m / 1h30m / 90s → 今からその長さ\n:00 / :30 → 次に来るその分\nevery 30m / every 12:00 → 終わるたびに繰り返す（-c 3 で3回）\nhourly → 毎時ちょうど（every :00 と同じ）\n保存したオートメーション名 → 区間を順番に実行\n名前の候補は↑↓とEnterで選択\n⌘, の「オートメーションを作成・管理…」で編集\n\n空欄でEnter → 前回の指定を再利用\nラベル欄でTab → 時間入力へ切り替え\nラベル欄でEnter → 未開始・終了後は時間入力／実行中は編集終了\n数字をダブルクリック → 時間を変更\nカレンダーボタン → 終了日時を指定\nスライダーボタン → この窓の外観\n\n\(shortcutHelp)\n\n設定で表示を分・時:分:秒・自動から選べます。\n詳細タブの「残り時間の書式」で自由な形にもできます（D=日 H=時 M=分 S=秒、HH で0埋め、M/30 は30分刻み、#30M は30分が何個分、[ ] は0なら隠す、'...' はそのまま。例: [H:]MM:SS）。\n小窓でもラベルがあれば表示します。\n小窓のダブルクリック動作は設定で選べます。\n最小化やスリープでも時間は進みます。\n\n閉じた窓は直近30件まで復元できます。\n閉じた窓は通知せず、復元時に元の締切から表示します。"
         alert.addButton(withTitle: "OK")
-        alert.runModal()
+        show(alert)
     }
 
     private var shortcutHelp: String {
