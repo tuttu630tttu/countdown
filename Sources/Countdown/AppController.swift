@@ -14,6 +14,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation
     let settingsStore: SettingsStore
     var controllers: [UUID: NoteWindowController] = [:]
     private var settings: SettingsController?
+    private var spaceObserver: NSObjectProtocol?
+    private var spaceTimeout: DispatchWorkItem?
     private var appearanceWindows: [UUID: SettingsController] = [:]
     private var automationWindow: AutomationSettingsController?
     private var keyboardWindow: KeyboardShortcutsController?
@@ -309,7 +311,13 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation
     /// Shows every open timer in a new window, for a setting that a window only takes when it is created.
     private func recreateWindows() {
         let key = NSApp.keyWindow
-        for note in state.open {
+        var order: [ObjectIdentifier] = []
+        NSApp.enumerateWindows(options: .orderedFrontToBack) { window, _ in order.append(ObjectIdentifier(window)) }
+        func depth(_ note: TimerNote) -> Int {
+            controllers[note.id]?.window.flatMap { order.firstIndex(of: ObjectIdentifier($0)) } ?? order.count
+        }
+        // From back to front, so overlapping timers keep their order.
+        for (note, _) in state.open.map({ ($0, depth($0)) }).sorted(by: { $0.1 > $1.1 }) {
             guard let old = controllers[note.id], let oldWindow = old.window else { continue }
             let wasKey = oldWindow === key
             let wasMiniaturized = oldWindow.isMiniaturized
@@ -332,8 +340,27 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation
     /// Opens an ordinary window. A timer over another app's full screen can ask for one while Countdown is not
     /// the active app, and the window would stay hidden on the desktop.
     private func bringForward(_ window: NSWindow?) {
+        stopWaitingForSpace()
         NSApp.activate(ignoringOtherApps: true)
         window?.makeKeyAndOrderFront(nil)
+        guard preferences.overFullScreen, let window else { return }
+        // Leaving another app's full screen, the timer there keeps the keyboard until the desktop is shown, so
+        // ⌘W would close the timer. Ask once more then, but not at some later, unrelated switch.
+        spaceObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main) { [weak self, weak window] _ in
+            self?.stopWaitingForSpace()
+            if let window, window.isVisible { window.makeKeyAndOrderFront(nil) }
+        }
+        let timeout = DispatchWorkItem { [weak self] in self?.stopWaitingForSpace() }
+        spaceTimeout = timeout
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2, execute: timeout)
+    }
+
+    private func stopWaitingForSpace() {
+        spaceTimeout?.cancel()
+        spaceTimeout = nil
+        if let spaceObserver { NSWorkspace.shared.notificationCenter.removeObserver(spaceObserver) }
+        spaceObserver = nil
     }
 
     @objc func newTimer(_ sender: Any?) {

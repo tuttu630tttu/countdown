@@ -21,8 +21,9 @@ final class CountdownWindow: NSPanel {
         // A hidden title bar still carries the system's titled-window movement
         // restrictions. Remove the title bar itself in the compact mode.
         let overFullScreen = styleMask.intersection(.nonactivatingPanel)
-        styleMask = (compact ? [.borderless, .closable, .miniaturizable, .resizable]
-            : [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]).union(overFullScreen)
+        let style: NSWindow.StyleMask = compact ? [.borderless, .closable, .miniaturizable, .resizable]
+            : [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
+        styleMask = style.union(overFullScreen)
         titlebarAppearsTransparent = true
         titleVisibility = .hidden
         isMovable = !compact
