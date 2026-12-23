@@ -231,7 +231,7 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
         self.app = app
         var style: NSWindow.StyleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
         // AppKit only fully honours this flag at creation, so changing the setting recreates the windows.
-        if app.preferences.overFullScreen { style.insert(.nonactivatingPanel) }
+        if app.showsOverFullScreen(note.appearance) { style.insert(.nonactivatingPanel) }
         let window = CountdownWindow(contentRect: NSRect(x: 0, y: 0, width: 286, height: 196),
             styleMask: style, backing: .buffered, defer: false)
         super.init(window: window)
@@ -255,7 +255,6 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
                 self.editLabel()
             } else { self.editTime() }
         }
-        window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         surface.relayout = { [weak self] in self?.layoutContents() }
         surface.doubleClick = { [weak self] in self?.editTime() }
         value.doubleClick = { [weak self] in self?.editTime() }
@@ -312,7 +311,7 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
             button.action = action
         }
         setIcon(details, symbol: "calendar", label: "終了日時を指定")
-        setIcon(look, symbol: "slider.horizontal.3", label: "色・不透明度・最前面表示")
+        setIcon(look, symbol: "slider.horizontal.3", label: "色・不透明度・最前面表示・デスクトップへの追従")
         // The input comes last so, in the overlay style, a long command lies over the hint and buttons below it.
         for view in [labelField, compactLabel, value, hint, start, details, look, pause, inputField] { surface.addSubview(view) }
         if !note.isCompact, note.pausedRemaining == nil, note.deadline == nil || note.isFinished(at: Date()) {
@@ -446,6 +445,9 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
 
     func applyAppearance(_ appearance: Appearance) {
         window?.level = appearance.floating ? .floating : .normal
+        // `.managed` keeps a floating window on one desktop, and Mission Control can move it to another.
+        window?.collectionBehavior = appearance.followsSpaces ? [.canJoinAllSpaces, .fullScreenAuxiliary]
+            : [.managed, .participatesInCycle, .fullScreenAuxiliary]
         surface.background = appearance.color.nsColor.withAlphaComponent(appearance.opacity)
         window?.invalidateShadow()
     }

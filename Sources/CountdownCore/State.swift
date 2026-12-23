@@ -19,8 +19,19 @@ public struct Appearance: Codable, Equatable {
     public var color: NoteColor = .yellow
     public var opacity = 0.7
     public var floating = true
+    /// Shown on every desktop. When false the timer stays on the desktop where it is.
+    public var followsSpaces = true
     public static let opacityRange = 0.15...1.0
     public init() {}
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        color = try container.decode(NoteColor.self, forKey: .color)
+        opacity = try container.decode(Double.self, forKey: .opacity)
+        floating = try container.decode(Bool.self, forKey: .floating)
+        // Missing in files from versions where every timer followed.
+        followsSpaces = try container.decodeIfPresent(Bool.self, forKey: .followsSpaces) ?? true
+    }
 }
 
 public enum CompactDoubleClickAction: String, Codable, CaseIterable {

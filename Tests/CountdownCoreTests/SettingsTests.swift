@@ -18,6 +18,7 @@ import Foundation
         preferences.appearance.color = .purple
         preferences.appearance.opacity = 0.45
         preferences.appearance.floating = false
+        preferences.appearance.followsSpaces = false
         preferences.overFullScreen = true
         preferences.displayMode = .automatic
         preferences.timeFormat = "[H時間]MM'分'"
@@ -41,6 +42,7 @@ import Foundation
         let text = String(decoding: SettingsFile.encode(Preferences()), as: UTF8.self)
         for name in SettingsFile.names { #expect(text.contains("\"\(name)\":")) }
         #expect(text.contains("\"timer.display\": \"minutes\""))
+        #expect(text.contains("\"newTimer.followSpaces\": true"))
         #expect(text.contains("\"window.overFullScreen\": false"))
         #expect(text.contains("\"timer.format\": \"\""))
         #expect(text.contains("\"newTimer.opacity\": 0.70"))
@@ -113,6 +115,7 @@ import Foundation
         #expect(preferences.appearance.color == .mint)
         #expect(preferences.appearance.opacity == 0.5)
         #expect(!preferences.appearance.floating)
+        #expect(preferences.appearance.followsSpaces) // not in old files
         #expect(preferences.effectiveDisplayMode == .seconds)
         #expect(preferences.pauseEnabled && preferences.soundEnabled)
         #expect(preferences.effectiveLongInputStyle == .overlay)

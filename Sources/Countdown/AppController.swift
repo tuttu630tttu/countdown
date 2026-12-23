@@ -308,8 +308,24 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation
         if focus { controller.focusInput() }
     }
 
-    /// Shows every open timer in a new window, for a setting that a window only takes when it is created.
+    /// Over another app's full screen, for timers that follow: the others stay on their desktop.
+    func showsOverFullScreen(_ look: Appearance) -> Bool { preferences.overFullScreen && look.followsSpaces }
+
+    /// Shows a timer's changed look in its window.
+    func appearanceChanged(_ id: UUID) {
+        guard let note = note(id) else { return }
+        controllers[id]?.applyAppearance(note.appearance)
+        recreateWindows()
+    }
+
+    /// Showing over full screen is fixed when a window is created, so timers for which it changed get a new
+    /// window. The others keep theirs: a new one would open on the current desktop.
     private func recreateWindows() {
+        let changed = state.open.filter { note in
+            guard let window = controllers[note.id]?.window else { return false }
+            return window.styleMask.contains(.nonactivatingPanel) != showsOverFullScreen(note.appearance)
+        }
+        guard !changed.isEmpty else { return }
         let key = NSApp.keyWindow
         var order: [ObjectIdentifier] = []
         NSApp.enumerateWindows(options: .orderedFrontToBack) { window, _ in order.append(ObjectIdentifier(window)) }
@@ -317,7 +333,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation
             controllers[note.id]?.window.flatMap { order.firstIndex(of: ObjectIdentifier($0)) } ?? order.count
         }
         // From back to front, so overlapping timers keep their order.
-        for (note, _) in state.open.map({ ($0, depth($0)) }).sorted(by: { $0.1 > $1.1 }) {
+        for (note, _) in changed.map({ ($0, depth($0)) }).sorted(by: { $0.1 > $1.1 }) {
             guard let old = controllers[note.id], let oldWindow = old.window else { continue }
             let wasKey = oldWindow === key
             let wasMiniaturized = oldWindow.isMiniaturized
@@ -356,6 +372,11 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation
         DispatchQueue.main.asyncAfter(deadline: .now() + 2, execute: timeout)
     }
 
+    /// A timer that stays on one desktop opens there, not over the full screen where it was asked for.
+    private func leaveFullScreen(for note: TimerNote) {
+        if preferences.overFullScreen, !note.appearance.followsSpaces { bringForward(controllers[note.id]?.window) }
+    }
+
     /// Shows a message with only an OK button. Over another app's full screen a separate dialog opens out of sight
     /// but still takes the keyboard; a sheet on the timer in use shows there.
     private func show(_ alert: NSAlert) {
@@ -378,6 +399,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation
         let note = TimerNote(appearance: preferences.appearance)
         state.open.append(note)
         openWindow(note, focus: true)
+        leaveFullScreen(for: note)
         saveSoon()
     }
 
@@ -386,6 +408,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation
         _ = note.completeIfNeeded(at: Date(), allowEffects: false)
         if let index = state.open.firstIndex(where: { $0.id == note.id }) { state.open[index] = note }
         openWindow(note, focus: note.deadline == nil || note.isFinished(at: Date()))
+        leaveFullScreen(for: note)
         refresh()
         saveSoon()
     }
@@ -550,7 +573,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation
         let look = preferences.appearance
         for note in state.open {
             modify(note.id) { $0.appearance = look }
-            controllers[note.id]?.applyAppearance(look)
+            appearanceChanged(note.id)
             appearanceWindows[note.id]?.reload()
         }
     }
@@ -648,7 +671,14 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation
     @objc private func floatActive(_ sender: Any?) {
         guard let active else { return }
         modify(active.id) { $0.appearance.floating.toggle() }
-        if let note = note(active.id) { active.applyAppearance(note.appearance) }
+        appearanceChanged(active.id)
+        appearanceWindows[active.id]?.reload()
+    }
+    @objc private func followSpacesActive(_ sender: Any?) {
+        guard let active else { return }
+        modify(active.id) { $0.appearance.followsSpaces.toggle() }
+        appearanceChanged(active.id)
+        appearanceWindows[active.id]?.reload()
     }
     @objc private func resizeActive(_ sender: NSMenuItem) {
         guard let active else { return }
@@ -702,6 +732,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation
             return active != nil
         case #selector(floatActive(_:)):
             item.state = active.flatMap { note($0.id)?.appearance.floating } == true ? .on : .off
+            return active != nil
+        case #selector(followSpacesActive(_:)):
+            item.state = active.flatMap { note($0.id)?.appearance.followsSpaces } == true ? .on : .off
             return active != nil
         case #selector(controlsActive(_:)):
             item.title = active.flatMap { note($0.id)?.isCompact } == true ? "操作UIを表示" : "操作UIを隠す"
@@ -779,6 +812,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation
         let view = section("表示")
         add(view, "view.toggleControls", #selector(controlsActive(_:)), target: self, title: "操作UIを隠す")
         add(view, "view.float", #selector(floatActive(_:)), target: self)
+        add(view, "view.followSpaces", #selector(followSpacesActive(_:)), target: self)
         add(view, "view.appearance", #selector(appearanceActive(_:)), target: self)
         view.addItem(.separator())
         add(view, "zoom.in", #selector(zoomIn(_:)), target: self)
