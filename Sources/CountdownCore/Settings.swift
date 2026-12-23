@@ -32,6 +32,8 @@ public enum SettingsFile {
         Entry(name: "newTimer.color", kind: choices(NoteColor.self, \.title)),
         Entry(name: "newTimer.opacity", kind: .number(\.appearance.opacity, Appearance.opacityRange, example: "0.7")),
         Entry(name: "newTimer.floating", kind: .bool(\.appearance.floating)),
+        Entry(name: "newTimer.followSpaces", kind: .bool(\.appearance.followsSpaces)),
+        Entry(name: "newTimer.overFullScreen", kind: .bool(\.appearance.overFullScreen)),
         Entry(name: "timer.display", kind: choices(TimeDisplayMode.self, \.title)),
         Entry(name: "timer.format", kind: .timeFormat),
         Entry(name: "timer.pause", kind: .bool(\.pauseEnabled)),

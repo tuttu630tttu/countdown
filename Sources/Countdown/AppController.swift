@@ -12,6 +12,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation
     let settingsStore: SettingsStore
     var controllers: [UUID: NoteWindowController] = [:]
     private var settings: SettingsController?
+    private var spaceObserver: NSObjectProtocol?
+    private var spaceTimeout: DispatchWorkItem?
+    private var afterSpaceChange: (() -> Void)?
     private var appearanceWindows: [UUID: SettingsController] = [:]
     private var automationWindow: AutomationSettingsController?
     private var keyboardWindow: KeyboardShortcutsController?
@@ -205,7 +208,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation
         if keyboardWindow == nil { keyboardWindow = KeyboardShortcutsController(app: self) }
         keyboardWindow?.reload()
         keyboardWindow?.showWindow(nil)
-        keyboardWindow?.window?.makeKeyAndOrderFront(nil)
+        bringForward(keyboardWindow?.window)
         if let id { keyboardWindow?.beginRecording(id) }
     }
 
@@ -268,7 +271,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation
         if automationWindow == nil { automationWindow = AutomationSettingsController(app: self) }
         automationWindow?.refreshIfUnedited()
         automationWindow?.showWindow(nil)
-        automationWindow?.window?.makeKeyAndOrderFront(nil)
+        bringForward(automationWindow?.window)
         automationWindow?.showLoadError(automationError)
     }
 
@@ -304,10 +307,110 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation
         if focus { controller.focusInput() }
     }
 
+    /// Whether something may be asked for from a timer over another app's full screen.
+    private var hasTimerOverFullScreen: Bool { state.open.contains { $0.appearance.showsOverFullScreen } }
+
+    /// Shows a timer's changed look in its window.
+    func appearanceChanged(_ id: UUID) {
+        guard let note = note(id) else { return }
+        controllers[id]?.applyAppearance(note.appearance)
+        recreateWindows()
+    }
+
+    /// Showing over full screen is fixed when a window is created, so timers for which it changed get a new
+    /// window. The others keep theirs: a new one would open on the current desktop.
+    private func recreateWindows() {
+        let changed = state.open.filter { note in
+            guard let window = controllers[note.id]?.window else { return false }
+            return window.styleMask.contains(.nonactivatingPanel) != note.appearance.showsOverFullScreen
+        }
+        guard !changed.isEmpty else { return }
+        let key = NSApp.keyWindow
+        var order: [ObjectIdentifier] = []
+        NSApp.enumerateWindows(options: .orderedFrontToBack) { window, _ in order.append(ObjectIdentifier(window)) }
+        func depth(_ note: TimerNote) -> Int {
+            controllers[note.id]?.window.flatMap { order.firstIndex(of: ObjectIdentifier($0)) } ?? order.count
+        }
+        // From back to front, so overlapping timers keep their order.
+        for (note, _) in changed.map({ ($0, depth($0)) }).sorted(by: { $0.1 > $1.1 }) {
+            guard let old = controllers[note.id], let oldWindow = old.window else { continue }
+            let wasKey = oldWindow === key
+            let wasMiniaturized = oldWindow.isMiniaturized
+            NSApp.removeWindowsItem(oldWindow)
+            old.closeForReplacement()
+            // Read again: closing stored the window's latest frame.
+            guard let current = self.note(note.id) else { continue }
+            let controller = NoteWindowController(note: current, app: self)
+            controllers[note.id] = controller
+            controller.continueInput(from: old)
+            guard let window = controller.window else { continue }
+            if wasMiniaturized { window.miniaturize(nil) }
+            else if wasKey { window.makeKeyAndOrderFront(nil) }
+            else { window.orderFront(nil) }
+            NSApp.addWindowsItem(window, title: window.title, filename: false)
+        }
+        if let key, key.isVisible { key.makeKeyAndOrderFront(nil) }
+    }
+
+    /// Opens an ordinary window. A timer over another app's full screen can ask for one while Countdown is not
+    /// the active app, and the window would stay hidden on the desktop.
+    private func bringForward(_ window: NSWindow?) {
+        stopWaitingForSpace()
+        NSApp.activate(ignoringOtherApps: true)
+        window?.makeKeyAndOrderFront(nil)
+        guard hasTimerOverFullScreen, let window else { return }
+        // Leaving another app's full screen, the timer there keeps the keyboard until the desktop is shown, so
+        // ⌘W would close the timer. Ask once more then, but not at some later, unrelated switch.
+        spaceObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main) { [weak self, weak window] _ in
+            if let window, window.isVisible { window.makeKeyAndOrderFront(nil) }
+            self?.stopWaitingForSpace()
+        }
+        let timeout = DispatchWorkItem { [weak self] in self?.stopWaitingForSpace() }
+        spaceTimeout = timeout
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2, execute: timeout)
+    }
+
+    /// A timer that isn't shown over a full screen opens on the desktop, not over the full screen where it was asked for.
+    private func leaveFullScreen(for note: TimerNote) {
+        guard hasTimerOverFullScreen, !note.appearance.showsOverFullScreen,
+              let window = controllers[note.id]?.window else { return }
+        // macOS stays on the full screen for a window that is on every desktop, where it can't be seen. Keep it on
+        // the desktop until that is shown, then let it follow again.
+        window.collectionBehavior = [.managed, .participatesInCycle, .fullScreenAuxiliary]
+        bringForward(window)
+        afterSpaceChange = { [weak self] in
+            guard let self, let current = self.note(note.id) else { return }
+            self.controllers[note.id]?.applyAppearance(current.appearance)
+        }
+    }
+
+    /// Shows a message with only an OK button. Over another app's full screen a separate dialog opens out of sight
+    /// but still takes the keyboard; a sheet on the timer in use shows there.
+    private func show(_ alert: NSAlert) {
+        if let window = NSApp.keyWindow.flatMap({ $0.sheetParent ?? $0 }) as? CountdownWindow,
+           window.styleMask.contains(.nonactivatingPanel) {
+            alert.beginSheetModal(for: window)
+            return
+        }
+        alert.runModal()
+    }
+
+    private func stopWaitingForSpace() {
+        spaceTimeout?.cancel()
+        spaceTimeout = nil
+        if let spaceObserver { NSWorkspace.shared.notificationCenter.removeObserver(spaceObserver) }
+        spaceObserver = nil
+        let settle = afterSpaceChange
+        afterSpaceChange = nil
+        settle?()
+    }
+
     @objc func newTimer(_ sender: Any?) {
         let note = TimerNote(appearance: preferences.appearance)
         state.open.append(note)
         openWindow(note, focus: true)
+        leaveFullScreen(for: note)
         saveSoon()
     }
 
@@ -316,6 +419,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation
         _ = note.completeIfNeeded(at: Date(), allowEffects: false)
         if let index = state.open.firstIndex(where: { $0.id == note.id }) { state.open[index] = note }
         openWindow(note, focus: note.deadline == nil || note.isFinished(at: Date()))
+        leaveFullScreen(for: note)
         refresh()
         saveSoon()
     }
@@ -472,7 +576,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation
         if settings == nil { settings = SettingsController(app: self, noteID: nil) }
         settings?.reload()
         settings?.showWindow(nil)
-        settings?.window?.makeKeyAndOrderFront(nil)
+        bringForward(settings?.window)
     }
 
     /// The 一般 tab's button: the look for new timers, given to every open timer too.
@@ -480,7 +584,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation
         let look = preferences.appearance
         for note in state.open {
             modify(note.id) { $0.appearance = look }
-            controllers[note.id]?.applyAppearance(look)
+            appearanceChanged(note.id)
             appearanceWindows[note.id]?.reload()
         }
     }
@@ -489,7 +593,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation
         if appearanceWindows[id] == nil { appearanceWindows[id] = SettingsController(app: self, noteID: id) }
         appearanceWindows[id]?.reload()
         appearanceWindows[id]?.showWindow(nil)
-        appearanceWindows[id]?.window?.makeKeyAndOrderFront(nil)
+        bringForward(appearanceWindows[id]?.window)
     }
 
     func preferencesChanged(_ preferences: Preferences) {
@@ -534,7 +638,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation
         let alert = NSAlert()
         alert.messageText = "Countdown"
         alert.informativeText = message
-        alert.runModal()
+        show(alert)
     }
 
     private var active: NoteWindowController? {
@@ -544,10 +648,15 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation
         }
         // A borderless timer can be visible without a key or main window after
         // changing its style mask. Keep menu actions bound to the front timer.
-        for window in NSApp.orderedWindows where window.isVisible && !window.isMiniaturized {
-            if let controller = controllers.values.first(where: { $0.window === window }) { return controller }
+        // `NSApp.orderedWindows` leaves out panels, which timers are.
+        var front: NoteWindowController?
+        NSApp.enumerateWindows(options: .orderedFrontToBack) { window, stop in
+            guard window.isVisible, !window.isMiniaturized,
+                  let controller = self.controllers.values.first(where: { $0.window === window }) else { return }
+            front = controller
+            stop.pointee = true
         }
-        return nil
+        return front
     }
 
     @objc private func editActive(_ sender: Any?) { active?.editTime() }
@@ -573,7 +682,20 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation
     @objc private func floatActive(_ sender: Any?) {
         guard let active else { return }
         modify(active.id) { $0.appearance.floating.toggle() }
-        if let note = note(active.id) { active.applyAppearance(note.appearance) }
+        appearanceChanged(active.id)
+        appearanceWindows[active.id]?.reload()
+    }
+    @objc private func overFullScreenActive(_ sender: Any?) {
+        guard let active else { return }
+        modify(active.id) { $0.appearance.overFullScreen.toggle() }
+        appearanceChanged(active.id)
+        appearanceWindows[active.id]?.reload()
+    }
+    @objc private func followSpacesActive(_ sender: Any?) {
+        guard let active else { return }
+        modify(active.id) { $0.appearance.followsSpaces.toggle() }
+        appearanceChanged(active.id)
+        appearanceWindows[active.id]?.reload()
     }
     @objc private func resizeActive(_ sender: NSMenuItem) {
         guard let active else { return }
@@ -597,7 +719,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation
         alert.messageText = "時間の付箋を置く"
         alert.informativeText = "17:45 / 1745 / 17 / 9:5:3 → 次に来るその時刻\n3m / 1h30m / 90s → 今からその長さ\n:00 / :30 → 次に来るその分\nevery 30m / every 12:00 → 終わるたびに繰り返す（-c 3 で3回）\nhourly → 毎時ちょうど（every :00 と同じ）\n保存したオートメーション名 → 区間を順番に実行\n名前の候補は↑↓とEnterで選択\n⌘, の「オートメーションを作成・管理…」で編集\n\n空欄でEnter → 前回の指定を再利用\nラベル欄でTab → 時間入力へ切り替え\nラベル欄でEnter → 未開始・終了後は時間入力／実行中は編集終了\n数字をダブルクリック → 時間を変更\nカレンダーボタン → 終了日時を指定\nスライダーボタン → この窓の外観\n\n\(shortcutHelp)\n\n設定で表示を分・時:分:秒・自動から選べます。\n詳細タブの「残り時間の書式」で自由な形にもできます（D=日 H=時 M=分 S=秒、HH で0埋め、M/30 は30分刻み、#30M は30分が何個分、[ ] は0なら隠す、'...' はそのまま。例: [H:]MM:SS）。\n小窓でもラベルがあれば表示します。\n小窓のダブルクリック動作は設定で選べます。\n最小化やスリープでも時間は進みます。\n\n閉じた窓は直近30件まで復元できます。\n閉じた窓は通知せず、復元時に元の締切から表示します。"
         alert.addButton(withTitle: "OK")
-        alert.runModal()
+        show(alert)
     }
 
     private var shortcutHelp: String {
@@ -628,6 +750,13 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation
         case #selector(floatActive(_:)):
             item.state = active.flatMap { note($0.id)?.appearance.floating } == true ? .on : .off
             return active != nil
+        case #selector(followSpacesActive(_:)):
+            item.state = active.flatMap { note($0.id)?.appearance.followsSpaces } == true ? .on : .off
+            return active != nil
+        case #selector(overFullScreenActive(_:)):
+            let look = active.flatMap { note($0.id)?.appearance }
+            item.state = look?.overFullScreen == true ? .on : .off
+            return look.map { $0.floating && $0.followsSpaces } ?? false
         case #selector(controlsActive(_:)):
             item.title = active.flatMap { note($0.id)?.isCompact } == true ? "操作UIを表示" : "操作UIを隠す"
             return active != nil
@@ -704,6 +833,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation
         let view = section("表示")
         add(view, "view.toggleControls", #selector(controlsActive(_:)), target: self, title: "操作UIを隠す")
         add(view, "view.float", #selector(floatActive(_:)), target: self)
+        add(view, "view.followSpaces", #selector(followSpacesActive(_:)), target: self)
+        add(view, "view.overFullScreen", #selector(overFullScreenActive(_:)), target: self)
         add(view, "view.appearance", #selector(appearanceActive(_:)), target: self)
         view.addItem(.separator())
         add(view, "zoom.in", #selector(zoomIn(_:)), target: self)

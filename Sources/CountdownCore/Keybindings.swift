@@ -152,6 +152,8 @@ public struct KeyCommand: Equatable {
         KeyCommand("timer.stopRepeating", "繰り返しタイマーを中止", "タイマー"),
         KeyCommand("view.toggleControls", "操作UIの表示切り替え", "表示", ["cmd+shift+u"]),
         KeyCommand("view.float", "最前面に表示", "表示"),
+        KeyCommand("view.followSpaces", "デスクトップを切り替えてもついてくる", "表示"),
+        KeyCommand("view.overFullScreen", "ほかのアプリのフルスクリーンにも重ねる", "表示"),
         KeyCommand("view.appearance", "このタイマーの外観…", "表示"),
         KeyCommand("zoom.in", "拡大（窓と文字）", "表示", ["cmd+=", "cmd++", "cmd+;"]),
         KeyCommand("zoom.out", "縮小（窓と文字）", "表示", ["cmd+-"]),

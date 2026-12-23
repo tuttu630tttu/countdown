@@ -1,7 +1,9 @@
 import AppKit
 import CountdownCore
 
-final class CountdownWindow: NSWindow {
+/// A panel, because macOS shows a Dock app's window over another app's full-screen window only when it is a
+/// nonactivating panel. Without `.nonactivatingPanel` it behaves like an ordinary window.
+final class CountdownWindow: NSPanel {
     var compactMode = false
     var compactDoubleClick: ((NSPoint) -> Void)?
     private var dragStart: NSPoint?
@@ -10,13 +12,18 @@ final class CountdownWindow: NSWindow {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
 
+    /// Esc closes a panel; a timer stays open.
+    override func cancelOperation(_ sender: Any?) {}
+
     func setCompactMode(_ compact: Bool) {
         compactMode = compact
         let savedFrame = frame
         // A hidden title bar still carries the system's titled-window movement
         // restrictions. Remove the title bar itself in the compact mode.
-        styleMask = compact ? [.borderless, .closable, .miniaturizable, .resizable]
+        let overFullScreen = styleMask.intersection(.nonactivatingPanel)
+        let style: NSWindow.StyleMask = compact ? [.borderless, .closable, .miniaturizable, .resizable]
             : [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
+        styleMask = style.union(overFullScreen)
         titlebarAppearsTransparent = true
         titleVisibility = .hidden
         isMovable = !compact
@@ -222,10 +229,14 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
     init(note: TimerNote, app: AppController) {
         self.id = note.id
         self.app = app
+        var style: NSWindow.StyleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
+        // AppKit only fully honours this flag at creation, so changing the setting recreates the window.
+        if note.appearance.showsOverFullScreen { style.insert(.nonactivatingPanel) }
         let window = CountdownWindow(contentRect: NSRect(x: 0, y: 0, width: 286, height: 196),
-            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
-            backing: .buffered, defer: false)
+            styleMask: style, backing: .buffered, defer: false)
         super.init(window: window)
+        window.hidesOnDeactivate = false
+        window.animationBehavior = .documentWindow
         window.delegate = self
         window.setCompactMode(note.isCompact)
         window.isReleasedWhenClosed = false
@@ -244,7 +255,6 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
                 self.editLabel()
             } else { self.editTime() }
         }
-        window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         surface.relayout = { [weak self] in self?.layoutContents() }
         surface.doubleClick = { [weak self] in self?.editTime() }
         value.doubleClick = { [weak self] in self?.editTime() }
@@ -301,7 +311,7 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
             button.action = action
         }
         setIcon(details, symbol: "calendar", label: "終了日時を指定")
-        setIcon(look, symbol: "slider.horizontal.3", label: "色・不透明度・最前面表示")
+        setIcon(look, symbol: "slider.horizontal.3", label: "色・不透明度・最前面表示・デスクトップへの追従・フルスクリーンへの重ね表示")
         // The input comes last so, in the overlay style, a long command lies over the hint and buttons below it.
         for view in [labelField, compactLabel, value, hint, start, details, look, pause, inputField] { surface.addSubview(view) }
         if !note.isCompact, note.pausedRemaining == nil, note.deadline == nil || note.isFinished(at: Date()) {
@@ -435,6 +445,9 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
 
     func applyAppearance(_ appearance: Appearance) {
         window?.level = appearance.floating ? .floating : .normal
+        // `.managed` keeps a floating window on one desktop, and Mission Control can move it to another.
+        window?.collectionBehavior = appearance.followsSpaces ? [.canJoinAllSpaces, .fullScreenAuxiliary]
+            : [.managed, .participatesInCycle, .fullScreenAuxiliary]
         surface.background = appearance.color.nsColor.withAlphaComponent(appearance.opacity)
         window?.invalidateShadow()
     }
@@ -849,19 +862,38 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
         labelField.currentEditor()?.selectAll(nil)
     }
 
+    /// Back to the window's own size, without the stretch for a long input.
+    private func removeInputGrowth() {
+        guard let window, inputGrowth > 0 else { return }
+        var frame = window.frame
+        frame.origin.y += inputGrowth
+        frame.size.height -= inputGrowth
+        inputGrowth = 0
+        window.setFrame(frame, display: false)
+    }
+
+    /// Closes the window but keeps its timer, to be shown again in a new window.
+    func closeForReplacement() {
+        suggestions.hide()
+        removeInputGrowth()
+        saveFrame()
+        window?.delegate = nil
+        window?.close()
+    }
+
+    /// Takes over a time still being typed in the window this one replaces.
+    func continueInput(from old: NoteWindowController) {
+        editing = old.editing
+        inputField.stringValue = old.inputField.stringValue
+        update(at: Date())
+    }
+
     @objc func toggleControls() {
         suggestions.hide()
         guard let window, let note = app.note(id) else { return }
         window.makeFirstResponder(nil)
         let compact = !note.isCompact
-        if compact, inputGrowth > 0 {
-            // Remember the window's own size, not the stretch for a long input.
-            var frame = window.frame
-            frame.origin.y += inputGrowth
-            frame.size.height -= inputGrowth
-            inputGrowth = 0
-            window.setFrame(frame, display: false)
-        }
+        if compact { removeInputGrowth() }
         let topLeft = NSPoint(x: window.frame.minX, y: window.frame.maxY)
         saveFrame()
         // Each mode remembers its own window size, also one changed with ⌥⌘ / ⌃⌘ or the mouse.

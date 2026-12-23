@@ -21,7 +21,10 @@ final class AutomationSuggestions: NSObject {
         super.init()
         panel.isReleasedWhenClosed = false
         panel.hasShadow = true
-        panel.hidesOnDeactivate = true
+        // Over another app's full screen the timer has the keyboard while Countdown is not the active app.
+        // The timer hides this list itself when it loses the keyboard.
+        panel.hidesOnDeactivate = false
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         let background = NSVisualEffectView()
         background.material = .popover
         background.blendingMode = .behindWindow
