@@ -199,14 +199,14 @@ private final class NewYearView: NSView {
         rain.emitterShape = .line
         rain.emitterPosition = CGPoint(x: bounds.midX, y: bounds.maxY + 20)
         rain.emitterSize = CGSize(width: bounds.width, height: 1)
-        layer?.addSublayer(rain)
+        layer?.insertSublayer(rain, below: textRainbow) // the greeting stays readable
         // Fast enough to reach near the top of any screen: v² = 2gh.
         let gravity: CGFloat = 700
         let speed = sqrt(2 * gravity * bounds.height * 0.85)
         for (x, angle) in [(bounds.minX, CGFloat.pi * 0.36), (bounds.maxX, CGFloat.pi * 0.64)] {
             let cannon = emitter(image, rate: 35, speed: speed, angle: angle, spread: .pi / 9, gravity: -gravity)
             cannon.emitterPosition = CGPoint(x: x, y: bounds.minY)
-            layer?.addSublayer(cannon)
+            layer?.insertSublayer(cannon, below: textRainbow)
         }
     }
 
