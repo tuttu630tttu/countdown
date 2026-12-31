@@ -29,6 +29,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation
     private var ticker: Timer?
     private var pendingSave: DispatchWorkItem?
     private var lastTick = Date()
+    private var newYearOverlay: NewYearOverlay?
     private var sleeping = false
     private var terminating = false
     private var saveErrorShown = false
@@ -343,6 +344,13 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation
             state.sequence = order
             saveSoon()
             refresh()
+        case .newYear(let newYear):
+            guard let index = state.open.firstIndex(where: { $0.id == id }) else { return }
+            let order = state.sequence + 1
+            try state.open[index].start(newYear: newYear, now: Date(), order: order)
+            state.sequence = order
+            saveSoon()
+            refresh()
         case .automation(let definition):
             guard let index = state.open.firstIndex(where: { $0.id == id }) else { return }
             let order = state.sequence + 1
@@ -393,8 +401,25 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation
                 || old.repeating != state.open[index].repeating { changed = true }
         }
         for (note, final) in completed { finish(note, final: final) }
+        updateNewYearOverlay(at: now)
         refresh(at: now)
         if changed { saveSoon() }
+    }
+
+    /// Opens the full-screen show for the last seconds of a `newyear` timer, and ends it when that timer is
+    /// closed, paused or replaced. After midnight the overlay finishes by itself.
+    private func updateNewYearOverlay(at now: Date) {
+        let running = state.open.filter { $0.newYear != nil && $0.deadline != nil }
+        if let overlay = newYearOverlay, !running.contains(where: { $0.deadline == overlay.deadline }) {
+            overlay.close()
+            newYearOverlay = nil
+        }
+        guard let note = running.first(where: {
+            let remaining = $0.deadline!.timeIntervalSince(now)
+            return remaining > 0 && remaining <= TimeInterval(NewYearRequest.countdownSeconds)
+        }), let deadline = note.deadline, let year = note.newYear, newYearOverlay?.deadline != deadline else { return }
+        newYearOverlay?.close()
+        newYearOverlay = NewYearOverlay(deadline: deadline, year: year)
     }
 
     func refresh(at now: Date = Date()) {
@@ -595,7 +620,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation
     @objc private func showHelp(_ sender: Any?) {
         let alert = NSAlert()
         alert.messageText = "時間の付箋を置く"
-        alert.informativeText = "17:45 / 1745 / 17 / 9:5:3 → 次に来るその時刻\n3m / 1h30m / 90s → 今からその長さ\n:00 / :30 → 次に来るその分\nevery 30m / every 12:00 → 終わるたびに繰り返す（-c 3 で3回）\nhourly → 毎時ちょうど（every :00 と同じ）\n保存したオートメーション名 → 区間を順番に実行\n名前の候補は↑↓とEnterで選択\n⌘, の「オートメーションを作成・管理…」で編集\n\n空欄でEnter → 前回の指定を再利用\nラベル欄でTab → 時間入力へ切り替え\nラベル欄でEnter → 未開始・終了後は時間入力／実行中は編集終了\n数字をダブルクリック → 時間を変更\nカレンダーボタン → 終了日時を指定\nスライダーボタン → この窓の外観\n\n\(shortcutHelp)\n\n設定で表示を分・時:分:秒・自動から選べます。\n詳細タブの「残り時間の書式」で自由な形にもできます（D=日 H=時 M=分 S=秒、HH で0埋め、M/30 は30分刻み、#30M は30分が何個分、[ ] は0なら隠す、'...' はそのまま。例: [H:]MM:SS）。\n小窓でもラベルがあれば表示します。\n小窓のダブルクリック動作は設定で選べます。\n最小化やスリープでも時間は進みます。\n\n閉じた窓は直近30件まで復元できます。\n閉じた窓は通知せず、復元時に元の締切から表示します。"
+        alert.informativeText = "17:45 / 1745 / 17 / 9:5:3 → 次に来るその時刻\n3m / 1h30m / 90s → 今からその長さ\n:00 / :30 → 次に来るその分\nevery 30m / every 12:00 → 終わるたびに繰り返す（-c 3 で3回）\nhourly → 毎時ちょうど（every :00 と同じ）\nnewyear → 年越しまで数えて0時にお祝い（newyear 15s でリハーサル）\n保存したオートメーション名 → 区間を順番に実行\n名前の候補は↑↓とEnterで選択\n⌘, の「オートメーションを作成・管理…」で編集\n\n空欄でEnter → 前回の指定を再利用\nラベル欄でTab → 時間入力へ切り替え\nラベル欄でEnter → 未開始・終了後は時間入力／実行中は編集終了\n数字をダブルクリック → 時間を変更\nカレンダーボタン → 終了日時を指定\nスライダーボタン → この窓の外観\n\n\(shortcutHelp)\n\n設定で表示を分・時:分:秒・自動から選べます。\n詳細タブの「残り時間の書式」で自由な形にもできます（D=日 H=時 M=分 S=秒、HH で0埋め、M/30 は30分刻み、#30M は30分が何個分、[ ] は0なら隠す、'...' はそのまま。例: [H:]MM:SS）。\n小窓でもラベルがあれば表示します。\n小窓のダブルクリック動作は設定で選べます。\n最小化やスリープでも時間は進みます。\n\n閉じた窓は直近30件まで復元できます。\n閉じた窓は通知せず、復元時に元の締切から表示します。"
         alert.addButton(withTitle: "OK")
         alert.runModal()
     }

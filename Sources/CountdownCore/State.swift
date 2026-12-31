@@ -175,6 +175,8 @@ public struct TimerNote: Codable, Identifiable {
     public var automation: AutomationRun?
     /// Set while the note runs `every` (or `hourly`), and kept after it ends or is stopped.
     public var repeating: RepeatRun?
+    /// The year `newyear` counts down to; nil for every other timer.
+    public var newYear: Int?
     // Hourly timers before `every` saved these three fields. `AppState.migrate()` turns them into `repeating`.
     public var hourlyAligned: Bool?
     public var hourlyCount: Int?
@@ -223,6 +225,7 @@ public struct TimerNote: Codable, Identifiable {
         self.specification = specification
         automation = nil
         repeating = nil
+        newYear = nil
         deadline = end
         pausedRemaining = nil
         completionHandled = false
@@ -288,6 +291,7 @@ public struct TimerNote: Codable, Identifiable {
         let run = try AutomationRun(definition: definition, now: now, calendar: calendar)
         automation = run
         repeating = nil
+        newYear = nil
         input = definition.name
         specification = .date(run.deadlines.last!)
         pausedRemaining = nil
@@ -301,6 +305,7 @@ public struct TimerNote: Codable, Identifiable {
         let end = try run.nextBoundary(after: now, calendar: calendar)
         repeating = run
         automation = nil
+        newYear = nil
         input = request.input
         specification = request.specification
         if label.isEmpty { label = run.title }
@@ -308,6 +313,14 @@ public struct TimerNote: Codable, Identifiable {
         pausedRemaining = nil
         completionHandled = false
         inputOrder = order
+    }
+
+    public mutating func start(newYear request: NewYearRequest, now: Date, order: Int) throws {
+        // Replace only a label this mode wrote itself, so next year's countdown names the right year.
+        let writable = label.isEmpty || newYear.map { label == NewYearRequest.label(year: $0) } == true
+        try start(input: request.input, specification: request.specification, now: now, order: order)
+        newYear = request.year
+        if writable { label = NewYearRequest.label(year: request.year) }
     }
 
     /// `hourly` (`every :00`), optionally limited with `-c`.
