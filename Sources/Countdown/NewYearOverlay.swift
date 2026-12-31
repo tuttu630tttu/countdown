@@ -10,6 +10,8 @@ final class NewYearOverlay {
     private var panels: [NSPanel] = []
     private var timer: Timer?
     private var celebrating = false
+    private let sound = NewYearSound()
+    private var lastCount: Int?
     private static let greetingSeconds: TimeInterval = 12
 
     init(deadline: Date, year: Int) {
@@ -31,6 +33,7 @@ final class NewYearOverlay {
             panel.setFrame(screen.frame, display: false)
             panels.append(panel)
         }
+        sound.prepare()
         update()
         for panel in panels { panel.orderFrontRegardless() }
         let timer = Timer(timeInterval: 0.05, repeats: true) { [weak self] _ in self?.update() }
@@ -44,6 +47,7 @@ final class NewYearOverlay {
     func close() {
         timer?.invalidate()
         timer = nil
+        sound.stop()
         for panel in panels { panel.orderOut(nil) }
         panels = []
     }
@@ -51,13 +55,18 @@ final class NewYearOverlay {
     private func update() {
         let remaining = deadline.timeIntervalSinceNow
         if remaining > 0 {
-            for view in views { view.show(text: "\(Int(ceil(remaining)))", caption: "\(year)年まで") }
+            let count = Int(ceil(remaining))
+            guard count != lastCount else { return }
+            lastCount = count
+            sound.playCount(count)
+            for view in views { view.show(text: "\(count)", caption: "\(year)年まで") }
         } else if celebrating {
             if remaining < -Self.greetingSeconds { close() }
         } else if remaining < -3 {
             close() // The Mac slept through midnight; like other timers, don't celebrate late.
         } else {
             celebrating = true
+            sound.playFinale()
             for view in views {
                 view.show(text: "\(year)", caption: "あけましておめでとうございます")
                 view.startConfetti()
