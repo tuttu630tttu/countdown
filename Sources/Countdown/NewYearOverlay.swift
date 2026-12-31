@@ -1,7 +1,8 @@
 import AppKit
 import CountdownCore
 
-/// The full-screen show of `newyear`: the last ten seconds in big digits, then the greeting with confetti.
+/// The full-screen show of `newyear`: the last ten seconds in big digits, then the greeting with lots of confetti, in
+/// moving rainbow colours.
 /// It never takes the keyboard, a click closes it, and it goes away by itself.
 final class NewYearOverlay {
     let deadline: Date
@@ -24,7 +25,7 @@ final class NewYearOverlay {
             panel.hidesOnDeactivate = false
             panel.level = .screenSaver
             panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
-            let view = NewYearView(frame: NSRect(origin: .zero, size: screen.frame.size))
+            let view = NewYearView(frame: NSRect(origin: .zero, size: screen.frame.size), scale: screen.backingScaleFactor)
             view.clicked = { [weak self] in self?.close() }
             panel.contentView = view
             panel.setFrame(screen.frame, display: false)
@@ -71,6 +72,59 @@ private final class NewYearView: NSView {
     var clicked: (() -> Void)?
     private var text = ""
     private var caption = ""
+    /// Rainbow behind the digits and the caption; the text is its mask.
+    private let textRainbow = CAGradientLayer()
+    private let digits = CATextLayer()
+    private let captionLayer = CATextLayer()
+    private let border = CAGradientLayer()
+    private var moves: Bool { !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+
+    init(frame: NSRect, scale: CGFloat) {
+        super.init(frame: frame)
+        layer = CALayer()
+        wantsLayer = true
+        layer?.backgroundColor = NSColor.black.withAlphaComponent(0.65).cgColor
+
+        border.frame = bounds
+        border.type = .conic
+        border.startPoint = CGPoint(x: 0.5, y: 0.5)
+        border.endPoint = CGPoint(x: 0.5, y: 0)
+        let ring = CAShapeLayer()
+        ring.frame = bounds
+        ring.path = CGPath(rect: bounds, transform: nil)
+        ring.fillColor = nil
+        ring.strokeColor = NSColor.white.cgColor
+        ring.lineWidth = max(24, bounds.height * 0.035) // half of it lies outside the screen
+        border.mask = ring
+        layer?.addSublayer(border)
+
+        textRainbow.frame = bounds
+        textRainbow.startPoint = CGPoint(x: 0, y: 0.5)
+        textRainbow.endPoint = CGPoint(x: 1, y: 0.5)
+        let mask = CALayer()
+        mask.frame = bounds
+        for line in [digits, captionLayer] {
+            line.contentsScale = scale
+            line.alignmentMode = .center
+            mask.addSublayer(line)
+        }
+        textRainbow.mask = mask
+        layer?.addSublayer(textRainbow)
+
+        // The colours travel smoothly around the screen; nothing flashes.
+        let hues = (0..<12).map { NSColor(calibratedHue: CGFloat($0) / 12, saturation: 0.75, brightness: 1, alpha: 1).cgColor }
+        for gradient in [border, textRainbow] {
+            gradient.colors = hues + [hues[0]]
+            guard moves else { continue }
+            let cycle = CAKeyframeAnimation(keyPath: "colors")
+            cycle.values = (0...hues.count).map { shift in (0...hues.count).map { hues[($0 + shift) % hues.count] } }
+            cycle.duration = 3
+            cycle.repeatCount = .infinity
+            gradient.add(cycle, forKey: "rainbow")
+        }
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override func mouseDown(with event: NSEvent) { clicked?() }
@@ -80,56 +134,73 @@ private final class NewYearView: NSView {
         self.text = text
         self.caption = caption
         setAccessibilityLabel("\(caption) \(text)")
-        needsDisplay = true
-    }
-
-    override func draw(_ dirtyRect: NSRect) {
-        NSColor.black.withAlphaComponent(0.6).setFill()
-        bounds.fill()
         let big = min(bounds.height * 0.42, bounds.width * 0.3)
         let small = min(bounds.height * 0.08, bounds.width * 0.055)
-        draw(text, font: .monospacedDigitSystemFont(ofSize: big, weight: .bold), color: .white, centerY: bounds.midY - small * 0.6)
-        draw(caption, font: .systemFont(ofSize: small, weight: .semibold), color: .systemYellow, centerY: bounds.midY + big * 0.62)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        set(digits, text, .monospacedDigitSystemFont(ofSize: big, weight: .heavy), centerY: bounds.midY - small * 0.6)
+        set(captionLayer, caption, .systemFont(ofSize: small, weight: .bold), centerY: bounds.midY + big * 0.62)
+        CATransaction.commit()
+        guard moves else { return }
+        let pop = CABasicAnimation(keyPath: "transform.scale")
+        pop.fromValue = 1.25
+        pop.toValue = 1
+        pop.duration = 0.35
+        pop.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        textRainbow.add(pop, forKey: "pop")
     }
 
-    private func draw(_ string: String, font: NSFont, color: NSColor, centerY: CGFloat) {
-        let line = NSAttributedString(string: string, attributes: [.font: font, .foregroundColor: color])
-        let size = line.size()
-        line.draw(at: NSPoint(x: bounds.midX - size.width / 2, y: centerY - size.height / 2))
+    private func set(_ line: CATextLayer, _ string: String, _ font: NSFont, centerY: CGFloat) {
+        let attributed = NSAttributedString(string: string, attributes: [.font: font, .foregroundColor: NSColor.white])
+        let height = ceil(attributed.size().height)
+        line.string = attributed
+        line.frame = CGRect(x: 0, y: centerY - height / 2, width: bounds.width, height: height)
     }
 
+    /// Rain from the top edge, and cannons that keep firing from both bottom corners.
     func startConfetti() {
-        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
-        let piece = NSImage(size: NSSize(width: 9, height: 15), flipped: false) { rect in
+        guard moves else { return }
+        let piece = NSImage(size: NSSize(width: 10, height: 16), flipped: false) { rect in
             NSColor.white.setFill()
             rect.fill()
             return true
         }
         guard let image = piece.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return }
-        wantsLayer = true
+        let rain = emitter(image, rate: 45, speed: 260, angle: -.pi / 2, spread: .pi / 5, gravity: -80)
+        rain.emitterShape = .line
+        rain.emitterPosition = CGPoint(x: bounds.midX, y: bounds.maxY + 20)
+        rain.emitterSize = CGSize(width: bounds.width, height: 1)
+        layer?.addSublayer(rain)
+        // Fast enough to reach near the top of any screen: v² = 2gh.
+        let gravity: CGFloat = 700
+        let speed = sqrt(2 * gravity * bounds.height * 0.85)
+        for (x, angle) in [(bounds.minX, CGFloat.pi * 0.36), (bounds.maxX, CGFloat.pi * 0.64)] {
+            let cannon = emitter(image, rate: 35, speed: speed, angle: angle, spread: .pi / 9, gravity: -gravity)
+            cannon.emitterPosition = CGPoint(x: x, y: bounds.minY)
+            layer?.addSublayer(cannon)
+        }
+    }
+
+    private func emitter(_ image: CGImage, rate: Float, speed: CGFloat, angle: CGFloat, spread: CGFloat, gravity: CGFloat) -> CAEmitterLayer {
         let emitter = CAEmitterLayer()
         emitter.frame = bounds
-        emitter.emitterShape = .line
-        emitter.emitterPosition = CGPoint(x: bounds.midX, y: bounds.maxY + 20)
-        emitter.emitterSize = CGSize(width: bounds.width, height: 1)
         emitter.beginTime = CACurrentMediaTime()
-        let palette: [NSColor] = [.systemPink, .systemYellow, .systemBlue, .systemGreen, .systemPurple]
-        emitter.emitterCells = palette.map { color in
+        emitter.emitterCells = (0..<8).map { index in
             let cell = CAEmitterCell()
             cell.contents = image
-            cell.color = color.cgColor
-            cell.birthRate = 16
-            cell.lifetime = 10
-            cell.velocity = 220
-            cell.velocityRange = 90
-            cell.emissionLongitude = -.pi / 2
-            cell.emissionRange = .pi / 5
-            cell.yAcceleration = -60
+            cell.color = NSColor(calibratedHue: CGFloat(index) / 8, saturation: 0.8, brightness: 1, alpha: 1).cgColor
+            cell.birthRate = rate
+            cell.lifetime = 7
+            cell.velocity = speed
+            cell.velocityRange = speed * 0.35
+            cell.emissionLongitude = angle
+            cell.emissionRange = spread
+            cell.yAcceleration = gravity
             cell.spin = 2
-            cell.spinRange = 5
-            cell.scaleRange = 0.4
+            cell.spinRange = 8
+            cell.scaleRange = 0.5
             return cell
         }
-        layer?.addSublayer(emitter)
+        return emitter
     }
 }
