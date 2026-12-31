@@ -1,7 +1,7 @@
 import AppKit
 import CountdownCore
 
-/// The full-screen show of `newyear`: the last ten seconds in big digits, then the greeting with lots of confetti, in
+/// The full-screen show of `newyear`: the time left when opened early (⌃⌘F), the last ten seconds in big digits, then the greeting with lots of confetti, in
 /// moving rainbow colours.
 /// It never takes the keyboard, a click closes it, and it goes away by itself.
 final class NewYearOverlay {
@@ -12,6 +12,11 @@ final class NewYearOverlay {
     private var celebrating = false
     private let sound = NewYearSound()
     private var lastCount: Int?
+    /// Keeps the display awake while the show is up.
+    private var activity: NSObjectProtocol?
+    private(set) var isClosed = false
+    /// Closed before the last ten seconds, so those still open it again.
+    private(set) var closedEarly = false
     private static let greetingSeconds: TimeInterval = 12
 
     init(deadline: Date, year: Int) {
@@ -34,6 +39,8 @@ final class NewYearOverlay {
             panels.append(panel)
         }
         sound.prepare()
+        activity = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleDisplaySleepDisabled],
+                                                         reason: "年越しモード")
         update()
         for panel in panels { panel.orderFrontRegardless() }
         let timer = Timer(timeInterval: 0.05, repeats: true) { [weak self] _ in self?.update() }
@@ -41,10 +48,18 @@ final class NewYearOverlay {
         self.timer = timer
     }
 
-    deinit { timer?.invalidate() }
+    deinit {
+        timer?.invalidate()
+        if let activity { ProcessInfo.processInfo.endActivity(activity) }
+    }
 
     /// Ends the show. The object stays with the app, so that a click does not open it again for the same deadline.
     func close() {
+        guard !isClosed else { return }
+        isClosed = true
+        closedEarly = deadline.timeIntervalSinceNow > TimeInterval(NewYearRequest.countdownSeconds)
+        if let activity { ProcessInfo.processInfo.endActivity(activity) }
+        activity = nil
         timer?.invalidate()
         timer = nil
         sound.stop()
@@ -59,7 +74,11 @@ final class NewYearOverlay {
             guard count != lastCount else { return }
             lastCount = count
             sound.playCount(count)
-            for view in views { view.show(text: "\(count)", caption: "\(year)年まで") }
+            let long = count > NewYearRequest.countdownSeconds
+            let text = !long ? "\(count)" : count >= 3600
+                ? String(format: "%d:%02d:%02d", count / 3600, count / 60 % 60, count % 60)
+                : String(format: "%d:%02d", count / 60, count % 60)
+            for view in views { view.show(text: text, caption: "\(year)年まで", pops: !long) }
         } else if celebrating {
             if remaining < -Self.greetingSeconds { close() }
         } else if remaining < -3 {
@@ -138,19 +157,20 @@ private final class NewYearView: NSView {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override func mouseDown(with event: NSEvent) { clicked?() }
 
-    func show(text: String, caption: String) {
+    func show(text: String, caption: String, pops: Bool = true) {
         guard text != self.text || caption != self.caption else { return }
         self.text = text
         self.caption = caption
         setAccessibilityLabel("\(caption) \(text)")
-        let big = min(bounds.height * 0.42, bounds.width * 0.3)
+        // Long times such as 1:23:45 get smaller digits to fit the width.
+        let big = min(bounds.height * 0.42, bounds.width * 0.3, bounds.width * 0.9 / (CGFloat(text.count) * 0.68))
         let small = min(bounds.height * 0.08, bounds.width * 0.055)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         set(digits, text, .monospacedDigitSystemFont(ofSize: big, weight: .heavy), centerY: bounds.midY - small * 0.6)
         set(captionLayer, caption, .systemFont(ofSize: small, weight: .bold), centerY: bounds.midY + big * 0.62)
         CATransaction.commit()
-        guard moves else { return }
+        guard pops, moves else { return }
         let pop = CABasicAnimation(keyPath: "transform.scale")
         pop.fromValue = 1.25
         pop.toValue = 1

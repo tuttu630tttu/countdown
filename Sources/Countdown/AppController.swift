@@ -406,6 +406,19 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation
         if changed { saveSoon() }
     }
 
+    /// ⌃⌘F: shows a running `newyear` timer on the whole screen before its last seconds, or closes that again.
+    @objc private func newYearFullScreen(_ sender: Any?) {
+        if let overlay = newYearOverlay, !overlay.isClosed { overlay.close(); return }
+        guard let note = newYearNote, let deadline = note.deadline, let year = note.newYear else { return }
+        newYearOverlay = NewYearOverlay(deadline: deadline, year: year)
+    }
+
+    /// The running `newyear` timer ⌃⌘F shows: the active one, or else any.
+    private var newYearNote: TimerNote? {
+        let running = state.open.filter { $0.newYear != nil && ($0.deadline ?? .distantPast) > Date() }
+        return running.first { $0.id == active?.id } ?? running.first
+    }
+
     /// Opens the full-screen show for the last seconds of a `newyear` timer, and ends it when that timer is
     /// closed, paused or replaced. After midnight the overlay finishes by itself.
     private func updateNewYearOverlay(at now: Date) {
@@ -417,7 +430,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation
         guard let note = running.first(where: {
             let remaining = $0.deadline!.timeIntervalSince(now)
             return remaining > 0 && remaining <= TimeInterval(NewYearRequest.countdownSeconds)
-        }), let deadline = note.deadline, let year = note.newYear, newYearOverlay?.deadline != deadline else { return }
+        }), let deadline = note.deadline, let year = note.newYear, newYearOverlay?.deadline != deadline || newYearOverlay?.closedEarly == true else { return }
         newYearOverlay?.close()
         newYearOverlay = NewYearOverlay(deadline: deadline, year: year)
     }
@@ -653,6 +666,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation
         case #selector(floatActive(_:)):
             item.state = active.flatMap { note($0.id)?.appearance.floating } == true ? .on : .off
             return active != nil
+        case #selector(newYearFullScreen(_:)):
+            return newYearOverlay?.isClosed == false || newYearNote != nil
         case #selector(controlsActive(_:)):
             item.title = active.flatMap { note($0.id)?.isCompact } == true ? "操作UIを表示" : "操作UIを隠す"
             return active != nil
@@ -728,6 +743,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation
         add(timer, "timer.stopRepeating", #selector(stopAutomationActive(_:)), target: self)
         let view = section("表示")
         add(view, "view.toggleControls", #selector(controlsActive(_:)), target: self, title: "操作UIを隠す")
+        add(view, "view.newYearFullScreen", #selector(newYearFullScreen(_:)), target: self)
         add(view, "view.float", #selector(floatActive(_:)), target: self)
         add(view, "view.appearance", #selector(appearanceActive(_:)), target: self)
         view.addItem(.separator())
