@@ -523,6 +523,10 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextFi
                 let deadline = try spec.deadline(from: now)
                 hint.stringValue = prefix + (raw.isEmpty ? "Enterで \(input) · " : "")
                     + app.deadlineDescription(deadline) + " に終了 · あと " + RemainingTime.text(seconds: deadline.timeIntervalSince(now), showSeconds: true)
+            case .newYear(let request):
+                let deadline = try request.specification.deadline(from: now)
+                hint.stringValue = prefix + (raw.isEmpty ? "Enterで \(request.input) · " : "") + "\(request.year)年まで · "
+                    + app.deadlineDescription(deadline) + " に終了"
             case .automation(let definition):
                 let run = try AutomationRun(definition: definition, now: now)
                 if run.deadlines.last! <= now { hint.stringValue = prefix + "\(definition.name) · 今日の予定は終了しました" }

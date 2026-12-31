@@ -151,6 +151,7 @@ public struct KeyCommand: Equatable {
         KeyCommand("timer.pause", "一時停止／再開", "タイマー"),
         KeyCommand("timer.stopRepeating", "繰り返しタイマーを中止", "タイマー"),
         KeyCommand("view.toggleControls", "操作UIの表示切り替え", "表示", ["cmd+shift+u"]),
+        KeyCommand("view.newYearFullScreen", "年越しモードを全画面で表示", "表示", ["ctrl+cmd+f"]),
         KeyCommand("view.float", "最前面に表示", "表示"),
         KeyCommand("view.appearance", "このタイマーの外観…", "表示"),
         KeyCommand("zoom.in", "拡大（窓と文字）", "表示", ["cmd+=", "cmd++", "cmd+;"]),

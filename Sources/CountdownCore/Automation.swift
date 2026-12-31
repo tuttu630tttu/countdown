@@ -244,13 +244,15 @@ public enum TimerRequest {
     case automation(AutomationDefinition)
     /// `every 30m -c 3`, or `hourly` as `every :00`.
     case repeating(RepeatRequest)
+    /// `newyear`, or its rehearsal `newyear 15s`.
+    case newYear(NewYearRequest)
 
     public static func resolve(_ raw: String, previous: TimerNote?, library: AutomationLibrary) throws -> Self {
         let input = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         if input.isEmpty {
             guard let previous else { throw TimeInputError.invalid }
             // A new run of the same command, counted again from 1.
-            if previous.repeating != nil, let input = previous.input, !input.isEmpty {
+            if previous.repeating != nil || previous.newYear != nil, let input = previous.input, !input.isEmpty {
                 return try resolve(input, previous: nil, library: library)
             }
             if let run = previous.automation {
@@ -263,6 +265,7 @@ public enum TimerRequest {
             return .timer(input: input, specification: spec)
         }
         let line = try CommandInput.parse(input)
+        if line.command == .newyear { return .newYear(try NewYearRequest.parse(line)) }
         if line.command != nil {
             if library.named(line.object) != nil { throw RepeatInputError.automationNotSupported }
             return .repeating(try RepeatRequest.parse(line))

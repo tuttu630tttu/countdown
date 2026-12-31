@@ -19,8 +19,11 @@ public struct InputCommand: Equatable, Sendable {
     /// `hourly [-c 3]`: a built-in alias of `every :00`.
     public static let hourly = InputCommand(keyword: "hourly", title: "毎時タイマー", options: ["c"])
 
+    /// `newyear`: counts down to January 1, 0:00. `newyear 15s` rehearses the celebration.
+    public static let newyear = InputCommand(keyword: "newyear", title: "年越しモード")
+
     /// Every built-in command. Add new commands here so that parsing, completion and name checks see them.
-    public static let all: [InputCommand] = [.every, .hourly]
+    public static let all: [InputCommand] = [.every, .hourly, .newyear]
 
     public static func named(_ word: some StringProtocol) -> InputCommand? {
         all.first { $0.keyword == word }
